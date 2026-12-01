@@ -1,0 +1,121 @@
+@import "tailwindcss";
+@import "@fontsource/ruslan-display/cyrillic-400.css";
+@import "@fontsource/pt-sans/cyrillic-400.css";
+@import "@fontsource/pt-sans/cyrillic-700.css";
+
+@theme {
+  --color-parchment: #f2e3c2;
+  --color-ink: #3b2a1e;
+  --color-cinnabar: #b3262e;
+  --color-gold: #d9a441;
+  --color-gzhel: #2f4b8a;
+  --color-fir: #3e6b4b;
+  --color-night: #1e1a2e;
+  --font-display: "Ruslan Display", serif;
+  --font-sans: "PT Sans", sans-serif;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-night);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  button:focus-visible {
+    outline: 3px solid var(--color-gold);
+    outline-offset: 2px;
+  }
+}
+
+.letterbox {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--color-gold) 28%, transparent), transparent 42%),
+    var(--color-night);
+}
+
+.stage {
+  width: min(100vw, calc(100dvh * 9 / 16));
+  height: min(100dvh, calc(100vw * 16 / 9));
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  background: var(--color-parchment);
+  color: var(--color-ink);
+  box-shadow:
+    0 0 0 3px var(--color-ink),
+    0 0 0 8px var(--color-gold);
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.ornament {
+  border: 3px solid var(--color-ink);
+  box-shadow: inset 0 0 0 3px var(--color-gold);
+  background: var(--color-parchment);
+}
+
+.casket {
+  border: 3px solid var(--color-ink);
+  box-shadow: inset 0 0 0 3px var(--color-gold);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 14px,
+      color-mix(in srgb, var(--color-ink) 12%, transparent) 14px 16px
+    ),
+    var(--color-parchment);
+}
+
+.btn-primary,
+.btn-ghost,
+.btn-fir {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 2px solid var(--color-ink);
+  padding: 0.5rem 0.75rem;
+  font-family: var(--font-sans);
+  font-size: 1.125rem;
+  line-height: 1.25;
+}
+
+.btn-primary {
+  background: var(--color-cinnabar);
+  color: var(--color-parchment);
+}
+
+.btn-fir {
+  background: var(--color-fir);
+  color: var(--color-parchment);
+}
+
+.btn-ghost {
+  background: var(--color-parchment);
+  color: var(--color-ink);
+}
+
+button:disabled {
+  opacity: 0.45;
+}
+
+.lesson-mark {
+  box-shadow: 0 0 0 3px var(--color-cinnabar);
+}
