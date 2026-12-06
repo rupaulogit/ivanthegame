@@ -1,0 +1,1 @@
+{"name": "Иван и Тридевятый Ларец", "short_name": "Ларец", "start_url": "/laretz/", "scope": "/laretz/", "display": "standalone", "background_color": "#1E1A2E", "theme_color": "#1E1A2E", "icons": [{"src": "/laretz/__grok/icon-180.png", "sizes": "180x180", "type": "image/png"}]}

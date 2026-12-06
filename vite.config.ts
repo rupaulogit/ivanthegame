@@ -145,7 +145,16 @@ function authPopupPlugin(): Plugin {
 // `0.0.0.0:8080` is the live-preview contract — don't change host/port.
 // The dev server starts once `src/router.tsx` and `src/routes/` exist — see
 // AGENTS.md § "First scaffold".
+const pagesBase =
+  process.env.PAGES_BASE && process.env.PAGES_BASE !== "/"
+    ? process.env.PAGES_BASE.endsWith("/")
+      ? process.env.PAGES_BASE
+      : `${process.env.PAGES_BASE}/`
+    : "/";
+const nitroPreset = process.env.NITRO_PRESET || "vercel";
+
 export default defineConfig(({ command, isPreview }) => ({
+  base: pagesBase,
   server: {
     host: "0.0.0.0",
     port: 8080,
@@ -170,11 +179,26 @@ export default defineConfig(({ command, isPreview }) => ({
     ...(command === "build" || isPreview
       ? [
           nitro({
-            preset: "vercel",
-            // Auto-registers server/middleware/* (the PWA install page +
-            // manifest + head-tag middleware). Nitro v3 defaults serverDir to
-            // false, so removing this silently unwires /?install=1 on deploys.
-            serverDir: "./server",
+            preset: nitroPreset,
+            // Keep Nitro at `/`. Vite `base` makes the app redirect `/` to
+            // PAGES_BASE, so the prerender must request that path and then
+            // save the HTML as index.html at the site root.
+            baseURL: "/",
+            hooks: {
+              "prerender:routes"(routes: Set<string>) {
+                routes.add(pagesBase);
+              },
+              "prerender:generate"(route: { fileName?: string; contents?: string }) {
+                const html = route.contents ?? "";
+                if (html.includes("<html") && !route.fileName?.endsWith("404.html")) {
+                  route.fileName = "index.html";
+                } else if (route.fileName?.startsWith("/")) {
+                  route.fileName = route.fileName.slice(1);
+                }
+              },
+            },
+            // The static preset cannot bundle the Vercel PWA middleware.
+            serverDir: nitroPreset === "vercel" ? "./server" : false,
           }),
         ]
       : []),
