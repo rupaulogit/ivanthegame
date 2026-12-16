@@ -151,5 +151,14 @@
   "lesson.fight": "Шаг 4 из 5. Жми «В бой!». Дружина бьёт сама.",
   "lesson.watch": "Они держат полосы. Изба слева — её береги.",
   "lesson.gift": "Шаг 5 из 5. Волна выстояла. Возьми один дар.",
-  "lesson.skip": "Сам справлюсь"
+  "lesson.skip": "Сам справлюсь",
+  "nav.back": "Назад",
+  "hud.actShort": "Акт I",
+  "hud.place": "Калинов мост",
+  "hud.hero": "Герой",
+  "hud.waveLabel": "Волна",
+  "hud.homeLabel": "Изба",
+  "hud.goldLabel": "Алтын",
+  "hud.luckLabel": "Удача",
+  "squad.title": "Дружина"
 }

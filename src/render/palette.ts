@@ -1,11 +1,14 @@
 export const PAL = {
-  ink: "#3B2A1E",
-  parchment: "#F2E3C2",
-  cinnabar: "#B3262E",
-  gold: "#D9A441",
-  gzhel: "#2F4B8A",
-  fir: "#3E6B4B",
-  night: "#1E1A2E",
+  ink: "#35251C",
+  parchment: "#F3E5C3",
+  paper: "#F8EBCF",
+  cinnabar: "#A92530",
+  gold: "#C69A50",
+  gzhel: "#4A3A32",
+  fir: "#657B58",
+  night: "#241C18",
+  deep: "#801D27",
+  shadow: "#D9C79F",
 } as const;
 
 export const FIELD_TOP = 0.07;

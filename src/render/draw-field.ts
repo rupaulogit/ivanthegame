@@ -173,30 +173,222 @@ function drawActor(
   }
 }
 
-function drawIzba(ctx: CanvasRenderingContext2D, x: number, y: number, hp: number, maxHp: number) {
-  ctx.fillStyle = PAL.cinnabar;
-  ctx.strokeStyle = PAL.ink;
-  ctx.lineWidth = 3;
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
-  ctx.moveTo(x - 28, y);
-  ctx.lineTo(x, y - 26);
-  ctx.lineTo(x + 28, y);
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function drawTree(ctx: CanvasRenderingContext2D, x: number, ground: number, scale: number) {
+  ctx.fillStyle = PAL.fir;
+  ctx.strokeStyle = PAL.ink;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(x, ground - 34 * scale);
+  ctx.lineTo(x + 11 * scale, ground - 12 * scale);
+  ctx.lineTo(x - 11 * scale, ground - 12 * scale);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = PAL.parchment;
-  ctx.fillRect(x - 22, y, 44, 28);
-  ctx.strokeRect(x - 22, y, 44, 28);
-  ctx.fillStyle = PAL.gold;
-  ctx.fillRect(x - 6, y + 8, 12, 12);
-  ctx.strokeRect(x - 6, y + 8, 12, 12);
   ctx.beginPath();
-  ctx.moveTo(x - 16, y + 28);
-  ctx.lineTo(x - 22, y + 42);
-  ctx.moveTo(x + 16, y + 28);
-  ctx.lineTo(x + 22, y + 42);
+  ctx.moveTo(x, ground - 22 * scale);
+  ctx.lineTo(x + 14 * scale, ground);
+  ctx.lineTo(x - 14 * scale, ground);
+  ctx.closePath();
+  ctx.fill();
   ctx.stroke();
-  bar(ctx, x, y - 32, maxHp === 0 ? 0 : hp / maxHp);
+  ctx.fillStyle = "#6A4A32";
+  ctx.fillRect(x - 2 * scale, ground, 4 * scale, 7 * scale);
+}
+
+function drawKalina(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.strokeStyle = PAL.fir;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x + 10, y - 18, x + 1, y - 30);
+  ctx.stroke();
+  ctx.fillStyle = PAL.cinnabar;
+  for (const [dx, dy] of [
+    [0, -32],
+    [7, -26],
+    [-5, -24],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(x + dx, y + dy, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = PAL.ink;
+    ctx.stroke();
+  }
+}
+
+function drawScenery(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  timeMs: number,
+  reduceMotion: boolean,
+) {
+  const sky = ctx.createLinearGradient(0, 0, 0, height * 0.46);
+  sky.addColorStop(0, "#E6D3A6");
+  sky.addColorStop(1, PAL.parchment);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height * 0.5);
+
+  ctx.fillStyle = "#D9C49A";
+  ctx.beginPath();
+  ctx.moveTo(0, height * 0.2);
+  ctx.quadraticCurveTo(width * 0.5, height * 0.13, width, height * 0.21);
+  ctx.lineTo(width, height * 0.34);
+  ctx.lineTo(0, height * 0.32);
+  ctx.closePath();
+  ctx.fill();
+
+  [0.08, 0.2, 0.31, 0.69, 0.82, 0.93].forEach((fx, index) => {
+    drawTree(ctx, fx * width, height * 0.2, 0.62 + (index % 3) * 0.16);
+  });
+
+  const drift = reduceMotion ? 0 : Math.sin(timeMs / 780);
+  ctx.fillStyle = "#74846C";
+  ctx.beginPath();
+  ctx.moveTo(0, height * 0.3);
+  for (let x = 0; x <= width; x += 18) {
+    ctx.lineTo(x, height * 0.3 + Math.sin(x / 36 + drift) * 3);
+  }
+  ctx.lineTo(width, height * 0.47);
+  ctx.lineTo(0, height * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(53, 37, 28, 0.28)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  const wave = height * 0.37 + drift * 2;
+  ctx.moveTo(0, wave);
+  for (let x = 0; x <= width; x += 14) ctx.lineTo(x, wave + Math.sin(x / 16 + drift) * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = "#E8D6AE";
+  ctx.fillRect(0, height * 0.6, width, height * 0.4);
+
+  for (let lane = 0; lane < 3; lane++) {
+    const x = laneX(lane, width);
+    const plankW = Math.max(16, width * 0.15);
+    ctx.fillStyle = lane === 1 ? "#C9A56A" : "#D7B57A";
+    ctx.strokeStyle = PAL.ink;
+    ctx.lineWidth = 2;
+    roundRect(ctx, x - plankW / 2, height * 0.15, plankW, height * 0.74, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(53, 37, 28, 0.32)";
+    ctx.lineWidth = 1;
+    for (let y = height * 0.19; y < height * 0.86; y += 13) {
+      ctx.beginPath();
+      ctx.moveTo(x - plankW / 2 + 3, y);
+      ctx.lineTo(x + plankW / 2 - 3, y);
+      ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = "#7A5230";
+  ctx.strokeStyle = PAL.ink;
+  ctx.lineWidth = 2;
+  ctx.fillRect(width * 0.05, height * 0.33, width * 0.9, 7);
+  ctx.strokeRect(width * 0.05, height * 0.33, width * 0.9, 7);
+
+  drawKalina(ctx, 16, height * 0.74);
+  drawKalina(ctx, width - 16, height * 0.74);
+
+  if (!reduceMotion) {
+    const bird = ((timeMs / 38) % (width + 36)) - 18;
+    ctx.strokeStyle = PAL.ink;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(bird - 9, height * 0.07);
+    ctx.quadraticCurveTo(bird - 4, height * 0.045, bird, height * 0.07);
+    ctx.quadraticCurveTo(bird + 4, height * 0.045, bird + 9, height * 0.07);
+    ctx.stroke();
+  }
+}
+
+function drawIzba(ctx: CanvasRenderingContext2D, x: number, y: number, hp: number, maxHp: number) {
+  ctx.fillStyle = "rgba(53, 37, 28, 0.12)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 44, 36, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = PAL.ink;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x - 18, y + 20);
+  ctx.lineTo(x - 24, y + 40);
+  ctx.moveTo(x + 18, y + 20);
+  ctx.lineTo(x + 24, y + 40);
+  ctx.stroke();
+
+  ctx.fillStyle = PAL.paper;
+  ctx.strokeStyle = PAL.ink;
+  ctx.lineWidth = 2.4;
+  roundRect(ctx, x - 26, y - 4, 52, 28, 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(53, 37, 28, 0.28)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 4; i++) {
+    const line = y + 2 + i * 6;
+    ctx.beginPath();
+    ctx.moveTo(x - 24, line);
+    ctx.lineTo(x + 24, line);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = "#6B4226";
+  ctx.strokeStyle = PAL.ink;
+  ctx.lineWidth = 2;
+  roundRect(ctx, x - 7, y + 6, 14, 18, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = PAL.paper;
+  ctx.strokeStyle = PAL.fir;
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(x + 10, y + 2, 10, 8);
+  ctx.fillRect(x + 10, y + 2, 10, 8);
+  ctx.beginPath();
+  ctx.moveTo(x + 15, y + 2);
+  ctx.lineTo(x + 15, y + 10);
+  ctx.moveTo(x + 10, y + 6);
+  ctx.lineTo(x + 20, y + 6);
+  ctx.stroke();
+
+  ctx.fillStyle = PAL.cinnabar;
+  ctx.strokeStyle = PAL.ink;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(x - 34, y - 2);
+  ctx.lineTo(x, y - 30);
+  ctx.lineTo(x + 34, y - 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#6B4226";
+  ctx.fillRect(x + 12, y - 26, 8, 12);
+  ctx.strokeRect(x + 12, y - 26, 8, 12);
+
+  ctx.strokeStyle = PAL.gold;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x - 10, y - 16);
+  ctx.lineTo(x + 8, y - 16);
+  ctx.stroke();
+
+  bar(ctx, x, y - 38, maxHp === 0 ? 0 : hp / maxHp);
 }
 
 export function drawField(
@@ -221,25 +413,15 @@ export function drawField(
   ctx.clearRect(0, 0, cssW, cssH);
   ctx.fillStyle = PAL.parchment;
   ctx.fillRect(0, 0, cssW, cssH);
-  ctx.fillStyle = "rgba(59, 42, 30, 0.06)";
+  ctx.fillStyle = "rgba(53, 37, 28, 0.045)";
   for (const speck of paperSpecks()) ctx.fillRect(speck.x * cssW, speck.y * cssH, 2, 2);
+  drawScenery(ctx, cssW, cssH, timeMs, reduceMotion);
 
   const frame = Math.floor((timeMs / 1000) * 12);
   const battle = state.battle;
   const shake = !reduceMotion && battle && battle.tick < battle.shakeUntil;
   ctx.save();
-  if (shake) ctx.translate(frame % 2 === 0 ? 4 : -4, 0);
-
-  ctx.lineWidth = 16;
-  ctx.lineCap = "round";
-  ctx.strokeStyle = "rgba(59, 42, 30, 0.12)";
-  for (let lane = 0; lane < 3; lane++) {
-    const x = laneX(lane, cssW);
-    ctx.beginPath();
-    ctx.moveTo(x, yFrac(0) * cssH);
-    ctx.lineTo(x, cssH);
-    ctx.stroke();
-  }
+  if (shake) ctx.translate(frame % 2 === 0 ? 3 : -3, 0);
 
   const actors: {
     id: UnitDefId | BattleEnemy["defId"];
@@ -276,7 +458,7 @@ export function drawField(
         stars: 0,
       });
     }
-  } else {
+  } else if (state.phase !== "prep") {
     for (let index = 0; index < state.squad.length; index++) {
       const unit = state.squad[index];
       if (!unit) continue;
@@ -298,7 +480,8 @@ export function drawField(
     drawActor(ctx, actor.id, actor.x, actor.y, frame, actor.flash, actor.hp, actor.maxHp, actor.stars, reduceMotion);
   }
 
-  drawIzba(ctx, cssW / 2, yFrac(10) * cssH - 8, state.izbaHp, state.izbaMax);
+  const izbaY = Math.min(yFrac(10) * cssH - 8, cssH - 48);
+  drawIzba(ctx, cssW / 2, izbaY, state.izbaHp, state.izbaMax);
   ctx.restore();
 }
 

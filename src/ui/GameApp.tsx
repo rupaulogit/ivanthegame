@@ -1,4 +1,4 @@
-import { BookOpen, Coins, Heart, Lock, Pin, Settings, Star, Swords, Trophy } from "lucide-react";
+import { BookOpen, Lock, Pin, Settings, Star, Swords, Trophy } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isSquadOpen, makeUnit, squadIndex, unitStats } from "../core/army.ts";
 import { absorbTargets, activeBonds, pctMods } from "../core/brotherhood.ts";
@@ -10,9 +10,10 @@ import { SYMBOLS } from "../data/symbols.ts";
 import { t } from "../locales/i18n.ts";
 import { primeGusli, setGusliMuted, setGusliPace } from "../platform/gusli.ts";
 import { DEFAULT_META, META_KEY, parseMeta, parseRun, RUN_KEY, webPlatform, type Meta } from "../platform/storage.ts";
-import { drawField, squadAnchor } from "../render/draw-field.ts";
+import { drawField } from "../render/draw-field.ts";
 import { SymbolGlyph } from "./glyphs.tsx";
 import { advanceLesson, clampLesson, lessonCaption, type Lesson } from "./lesson.ts";
+import { GameHeader, InstructionPlate, PlayerHUD } from "./play-chrome.tsx";
 
 type Screen = "menu" | "book" | "records" | "settings" | "play";
 
@@ -245,7 +246,7 @@ export function GameApp() {
   }
 
   return (
-    <div className="letterbox">
+    <div className={meta.reduceMotion ? "letterbox reduce-motion" : "letterbox"}>
       <div className="stage">
         {screen === "menu" ? (
           <Menu
@@ -337,7 +338,7 @@ function Menu({
   onSettings: () => void;
 }) {
   return (
-    <div className="flex h-full flex-col gap-4 p-4">
+    <div className="sheet flex h-full flex-col gap-4">
       <div className="ornament flex flex-1 flex-col items-center justify-center gap-4 px-3 py-6 text-center">
         <p className="font-display text-4xl leading-tight text-cinnabar">{t("app.title")}</p>
         <p className="max-w-sm text-lg leading-snug">{t("menu.blurb")}</p>
@@ -371,7 +372,7 @@ function Menu({
 
 function Book({ meta, onBack }: { meta: Meta; onBack: () => void }) {
   return (
-    <div className="flex h-full flex-col gap-3 p-4">
+    <div className="sheet flex h-full flex-col gap-3">
       <h1 className="font-display text-3xl text-cinnabar">{t("book.title")}</h1>
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto">
         {BOOK.map((id) => {
@@ -408,7 +409,7 @@ function Book({ meta, onBack }: { meta: Meta; onBack: () => void }) {
 
 function Records({ meta, onBack }: { meta: Meta; onBack: () => void }) {
   return (
-    <div className="flex h-full flex-col gap-4 p-4">
+    <div className="sheet flex h-full flex-col gap-4">
       <h1 className="font-display text-3xl text-cinnabar">{t("records.title")}</h1>
       {meta.bestWave === 0 && meta.victories === 0 ? <p className="text-lg">{t("records.empty")}</p> : null}
       <p className="text-lg">{t("records.best", { n: meta.bestWave })}</p>
@@ -435,7 +436,7 @@ function SettingsScreen({
   onBack: () => void;
 }) {
   return (
-    <div className="flex h-full flex-col gap-3 p-4">
+    <div className="sheet flex h-full flex-col gap-3">
       <h1 className="font-display text-3xl text-cinnabar">{t("menu.settings")}</h1>
       <button type="button" className="btn-ghost min-h-12 justify-between" onClick={onToggleMotion}>
         <span>{t("settings.motion")}</span>
@@ -546,125 +547,124 @@ function Play({
     onHold(null);
   }
 
+  const instruction = captionKey ? t(captionKey) : showHint ? t("hint.prep") : t(narratorKey);
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 p-3">
-      <header className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-display text-xl leading-tight text-cinnabar">{t("hud.act")}</p>
-          <p className="flex flex-wrap gap-x-3 text-lg leading-tight">
-            <span data-testid="ivan-title">{t(`title.${hud.title}`)}</span>
-            <span>{t("hud.wave", { n: `${run.wave}/${hud.maxWaves}` })}</span>
-            <span className="inline-flex items-center gap-1">
-              <Heart className="size-4" aria-hidden="true" />
-              {t("hud.izba", { hp: `${hud.izbaHp}/${hud.izbaMax}` })}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Coins className="size-4" aria-hidden="true" />
-              {t("hud.gold", { n: hud.gold })}
-            </span>
-            <span>{t("hud.luck", { n: hud.luck })}</span>
-          </p>
-        </div>
-        <button type="button" className="btn-ghost size-12 shrink-0 px-0" onClick={onSettings} aria-label={t("menu.settings")}>
-          <Settings aria-hidden="true" />
-        </button>
-      </header>
-      <p className="text-lg leading-snug" data-testid="lesson">
-        {captionKey ? t(captionKey) : showHint ? t("hint.prep") : t(narratorKey)}
-      </p>
-      {prep ? <Preview plan={run.plan} /> : null}
-      {prep && run.items.length > 0 ? <ItemRow items={run.items} /> : null}
-      <Field
-        run={run}
-        reduceMotion={meta.reduceMotion}
-        prep={prep}
-        held={held}
-        cellCost={hud.cellCost}
-        onPlace={place}
-        onUnlock={(index) => onSend({ type: "UNLOCK_CELL", index })}
+    <div className="play-shell">
+      <GameHeader onBack={() => (run.phase === "battle" ? onPause(true) : onMenu())} onSettings={onSettings} />
+      <PlayerHUD
+        title={t(`title.${hud.title}`)}
+        wave={`${run.wave}/${hud.maxWaves}`}
+        home={`${hud.izbaHp}/${hud.izbaMax}`}
+        gold={String(hud.gold)}
+        luck={String(hud.luck)}
       />
-      {prep ? (
-        <>
-          <Bench run={run} held={held} marked={mark(2) === "lesson-mark"} onPlace={place} />
+      <div className="play-scroll">
+        <InstructionPlate text={instruction} />
+        {prep && run.items.length > 0 ? <ItemRow items={run.items} /> : null}
+        <section className="scene-card panel">
+          <Field run={run} reduceMotion={meta.reduceMotion}>
+            {prep ? (
+              <div className="scene-overlay">
+                <Preview plan={run.plan} />
+              </div>
+            ) : null}
+          </Field>
+          {prep ? (
+            <SquadGrid
+              run={run}
+              held={held}
+              cellCost={hud.cellCost}
+              onPlace={place}
+              onUnlock={(index) => onSend({ type: "UNLOCK_CELL", index })}
+            />
+          ) : null}
+          {prep ? <Bench run={run} held={held} marked={mark(2) === "lesson-mark"} onPlace={place} /> : null}
+        </section>
+        {prep ? (
           <Casket
             run={run}
             chosen={chosen}
             spinning={spinning}
+            stopped={stopped}
             marked={mark(1) === "lesson-mark"}
             face={face}
             onToggle={toggleCell}
             onPin={(index) => onSend({ type: "TOGGLE_PIN", cell: index })}
           />
-          <div className="grid grid-cols-2 gap-2">
+        ) : null}
+      </div>
+      <footer className="action-dock">
+        {prep ? (
+          <>
             <button
               type="button"
               data-testid="spin"
-              className={`btn-primary col-span-2 min-h-12 ${mark(0)}`}
+              className={`btn-primary is-hero ${mark(0)}`}
               disabled={!hud.canSpin || spinning}
               onClick={() => onSend({ type: "SPIN" })}
             >
+              <SpinMark />
               {t("spin", { n: hud.charges })}
             </button>
-            <button
-              type="button"
-              data-testid="pick"
-              className={`btn-ghost min-h-12 ${mark(1)}`}
-              disabled={!hud.canPick || chosen.length === 0 || spinning}
-              onClick={() => {
-                onSend({ type: "PICK_CELLS", cells: chosen });
-                onChoose([]);
-              }}
-            >
-              {t("pick", { k: chosen.length, max: hud.pickLimit })}
-            </button>
-            <button
-              type="button"
-              data-testid="battle"
-              className={`btn-fir min-h-12 ${teaching && prep && lesson >= 3 ? "lesson-mark" : ""}`}
-              disabled={!hud.canBattle || spinning}
-              onClick={() => onSend({ type: "START_BATTLE" })}
-            >
-              {t("battle")}
-            </button>
-            <button type="button" className="btn-ghost min-h-12" onClick={() => onChances(true)}>
-              {t("chances")}
-            </button>
-            <button
-              type="button"
-              className="btn-ghost min-h-12"
-              disabled={!hud.canBuy || spinning}
-              onClick={() => onSend({ type: "BUY_SPIN" })}
-            >
-              {t("buy", { cost: hud.spinPrice })}
-            </button>
-          </div>
-          <div className="text-center text-lg leading-none text-gzhel">
-            {teaching ? (
-              <button type="button" data-testid="lesson-skip" className="w-full text-lg underline" onClick={onSkipLesson}>
-                {t("lesson.skip")}
+            <div className="action-grid">
+              <button
+                type="button"
+                data-testid="pick"
+                className={`btn-ghost ${mark(1)}`}
+                disabled={!hud.canPick || chosen.length === 0 || spinning}
+                onClick={() => {
+                  onSend({ type: "PICK_CELLS", cells: chosen });
+                  onChoose([]);
+                }}
+              >
+                {t("pick", { k: chosen.length, max: hud.pickLimit })}
               </button>
-            ) : held ? (
-              t("held.hint")
-            ) : (
-              t("pin.hint")
-            )}
+              <button
+                type="button"
+                data-testid="battle"
+                className={`btn-fir ${teaching && prep && lesson >= 3 ? "lesson-mark" : ""}`}
+                disabled={!hud.canBattle || spinning}
+                onClick={() => onSend({ type: "START_BATTLE" })}
+              >
+                {t("battle")}
+              </button>
+              <button type="button" className="btn-ghost" onClick={() => onChances(true)}>
+                {t("chances")}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={!hud.canBuy || spinning}
+                onClick={() => onSend({ type: "BUY_SPIN" })}
+              >
+                {t("buy", { cost: hud.spinPrice })}
+              </button>
+            </div>
+            <p className="dock-hint">
+              {teaching ? (
+                <button type="button" data-testid="lesson-skip" className="underline" onClick={onSkipLesson}>
+                  {t("lesson.skip")}
+                </button>
+              ) : held ? (
+                t("held.hint")
+              ) : (
+                t("pin.hint")
+              )}
+            </p>
+          </>
+        ) : (
+          <div className="action-grid">
+            <button type="button" className="btn-ghost" onClick={onSpeed}>
+              {t("battle.speed", { n: speed })}
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => onPause(true)}>
+              {t("battle.pause")}
+            </button>
           </div>
-        </>
-      ) : (
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn-ghost min-h-12" onClick={onSpeed}>
-            {t("battle.speed", { n: speed })}
-          </button>
-          <button type="button" className="btn-ghost min-h-12" onClick={() => onPause(true)}>
-            {t("battle.pause")}
-          </button>
-        </div>
-      )}
-      {toast ? (
-        <p className="pointer-events-none absolute top-16 left-1/2 z-20 -translate-x-1/2 border-2 border-ink bg-gold px-3 py-2 text-lg text-ink">
-          {toast}
-        </p>
-      ) : null}
+        )}
+      </footer>
+      {toast ? <p className="toast">{toast}</p> : null}
       {chancesOpen ? (
         <Dialog title={t("chances.title")} onClose={() => onChances(false)}>
           <ul className="flex flex-col gap-2">
@@ -779,9 +779,9 @@ function ItemRow({ items }: { items: RunState["items"] }) {
   const counts = new Map<string, number>();
   for (const id of items) counts.set(id, (counts.get(id) ?? 0) + 1);
   return (
-    <div className="flex items-center gap-2 overflow-x-auto">
+    <div className="chip-row">
       {[...counts.entries()].map(([id, count]) => (
-        <span key={id} className="shrink-0 border-2 border-gold px-2 py-1 text-lg">
+        <span key={id} className="chip">
           {t(`reward.${id}.name`)} ×{count}
         </span>
       ))}
@@ -798,10 +798,10 @@ function Preview({ plan }: { plan: RunState["plan"] }) {
     groups.set(key, row);
   }
   return (
-    <div className="flex items-center gap-2 overflow-x-auto">
-      <span className="shrink-0 text-lg">{t("preview.title")}</span>
+    <div className="chip-row">
+      <span className="chip">{t("preview.title")}</span>
       {[...groups.values()].map((group) => (
-        <span key={`${group.id}:${group.elite}`} className="shrink-0 border-2 border-ink px-2 py-1 text-lg">
+        <span key={`${group.id}:${group.elite}`} className="chip">
           {t(`enemy.${group.id}`)} ×{group.count}
           {group.elite ? ` · ${t("preview.elite")}` : ""}
         </span>
@@ -813,19 +813,11 @@ function Preview({ plan }: { plan: RunState["plan"] }) {
 function Field({
   run,
   reduceMotion,
-  prep,
-  held,
-  cellCost,
-  onPlace,
-  onUnlock,
+  children,
 }: {
   run: RunState;
   reduceMotion: boolean;
-  prep: boolean;
-  held: { area: "squad" | "bench"; index: number } | null;
-  cellCost: number;
-  onPlace: (area: "squad" | "bench", index: number) => void;
-  onUnlock: (index: number) => void;
+  children?: ReactNode;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const runRef = useRef(run);
@@ -845,38 +837,61 @@ function Field({
   }, []);
 
   return (
-    <div className="relative min-h-28 flex-1">
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
-      {prep
-        ? Array.from({ length: 9 }, (_, index) => {
-            const lane = Math.floor(index / 3);
-            const row = index % 3;
+    <div className="scene-frame">
+      <canvas ref={canvasRef} />
+      {children}
+    </div>
+  );
+}
+
+function SquadGrid({
+  run,
+  held,
+  cellCost,
+  onPlace,
+  onUnlock,
+}: {
+  run: RunState;
+  held: { area: "squad" | "bench"; index: number } | null;
+  cellCost: number;
+  onPlace: (area: "squad" | "bench", index: number) => void;
+  onUnlock: (index: number) => void;
+}) {
+  return (
+    <div className="squad-grid">
+      <p className="squad-label">{t("squad.title")}</p>
+      <div className="squad-cells">
+        {Array.from({ length: 3 }, (_, row) =>
+          Array.from({ length: 3 }, (_, lane) => {
             const squadAt = squadIndex(lane, row);
             const open = isSquadOpen(run.unlocked, squadAt);
-            const anchor = squadAnchor(lane, row);
+            const unit = run.squad[squadAt] ?? null;
             const selected = held?.area === "squad" && held.index === squadAt;
             const afford = run.gold >= cellCost;
+            const tone = !open ? (afford ? "is-afford" : "is-locked") : selected ? "is-selected" : "";
             return (
               <button
                 key={squadAt}
                 type="button"
                 data-testid={`squad-${squadAt}`}
-                aria-label={open ? t("bench") : t("locked.buy", { cost: cellCost })}
+                aria-label={open ? (unit ? t(`unit.${unit.defId}.name`) : t("squad.title")) : t("locked.buy", { cost: cellCost })}
                 disabled={!open && !afford}
                 onClick={() => (open ? onPlace("squad", squadAt) : onUnlock(squadAt))}
-                className={`absolute flex items-center justify-center border-2 ${selected ? "border-gold" : "border-ink/30"} ${open ? "bg-parchment/20" : afford ? "bg-gold/30" : "bg-ink/10"}`}
-                style={{ left: anchor.left, top: anchor.top, width: "33.33%", height: "12%" }}
+                className={`squad-cell ${tone}`}
               >
-                {open ? null : (
-                  <span className="inline-flex items-center gap-1 text-lg">
+                {open && unit ? <SymbolGlyph id={unit.defId === "hero_ivan" ? "coin" : symbolFor(unit.defId)} /> : null}
+                {open && unit && unit.stars > 1 ? <span>{unit.stars}</span> : null}
+                {!open ? (
+                  <span className="inline-flex items-center gap-1 text-sm">
                     <Lock className="size-4" aria-hidden="true" />
                     {cellCost}
                   </span>
-                )}
+                ) : null}
               </button>
             );
-          })
-        : null}
+          }),
+        )}
+      </div>
     </div>
   );
 }
@@ -893,17 +908,19 @@ function Bench({
   onPlace: (area: "squad" | "bench", index: number) => void;
 }) {
   return (
-    <div className={`flex items-center justify-center gap-2 ${marked ? "lesson-mark" : ""}`}>
-      <span className="text-lg">{t("bench")}</span>
-      {run.bench.map((unit, index) => (
-        <UnitToken
-          key={index}
-          unit={unit}
-          selected={held?.area === "bench" && held.index === index}
-          testId={`bench-${index}`}
-          onClick={() => onPlace("bench", index)}
-        />
-      ))}
+    <div className={`bench-strip ${marked ? "lesson-mark" : ""}`}>
+      <span className="bench-label">{t("bench")}</span>
+      <div className="bench-slots">
+        {run.bench.map((unit, index) => (
+          <UnitToken
+            key={index}
+            unit={unit}
+            selected={held?.area === "bench" && held.index === index}
+            testId={`bench-${index}`}
+            onClick={() => onPlace("bench", index)}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -924,7 +941,7 @@ function UnitToken({
       type="button"
       data-testid={testId}
       onClick={onClick}
-      className={`flex h-16 w-16 flex-col items-center justify-center border-2 border-ink text-lg ${selected ? "bg-gold" : "bg-parchment"}`}
+      className={`token ${selected ? "is-selected" : ""}`}
       aria-label={unit ? t(`unit.${unit.defId}.name`) : t("bench")}
     >
       {unit ? <SymbolGlyph id={unit.defId === "hero_ivan" ? "coin" : symbolFor(unit.defId)} /> : null}
@@ -990,6 +1007,7 @@ function Casket({
   run,
   chosen,
   spinning,
+  stopped,
   marked,
   face,
   onToggle,
@@ -998,36 +1016,46 @@ function Casket({
   run: RunState;
   chosen: number[];
   spinning: boolean;
+  stopped: number;
   marked: boolean;
   face: (index: number) => SymbolId | null;
   onToggle: (index: number) => void;
   onPin: (index: number) => void;
 }) {
   return (
-    <div className={`casket px-2 py-2 ${marked ? "lesson-mark" : ""}`}>
-      <p className="text-center font-display text-xl text-cinnabar">{t("casket.title")}</p>
-      <div className="mx-auto grid w-fit grid-cols-3 gap-2">
-        {Array.from({ length: 9 }, (_, index) => {
-          const symbol = face(index);
-          const pinned = Boolean(run.pins[index]);
-          const selected = chosen.includes(index);
+    <section className={`casket panel ${marked ? "lesson-mark" : ""}`}>
+      <div className="casket-head">
+        <h2 className="casket-title">{t("casket.title")}</h2>
+      </div>
+      <div className="reel-row">
+        {[0, 1, 2].map((col) => {
+          const live = spinning && col >= stopped;
           return (
-            <ReelCell
-              key={index}
-              symbol={symbol}
-              pinned={pinned}
-              selected={selected}
-              likho={run.grid[index] === "likho"}
-              testId={`cell-${index}`}
-              onPress={() => onToggle(index)}
-              onLong={() => {
-                if (!spinning) onPin(index);
-              }}
-            />
+            <div key={col} className={`reel ${live ? "is-live" : "is-settled"}`}>
+              {[0, 1, 2].map((row) => {
+                const index = row * 3 + col;
+                const symbol = face(index);
+                return (
+                  <ReelCell
+                    key={index}
+                    symbol={symbol}
+                    pinned={Boolean(run.pins[index])}
+                    selected={chosen.includes(index)}
+                    likho={run.grid[index] === "likho"}
+                    live={live}
+                    testId={`cell-${index}`}
+                    onPress={() => onToggle(index)}
+                    onLong={() => {
+                      if (!spinning) onPin(index);
+                    }}
+                  />
+                );
+              })}
+            </div>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -1036,6 +1064,7 @@ function ReelCell({
   pinned,
   selected,
   likho,
+  live,
   testId,
   onPress,
   onLong,
@@ -1044,6 +1073,7 @@ function ReelCell({
   pinned: boolean;
   selected: boolean;
   likho: boolean;
+  live: boolean;
   testId: string;
   onPress: () => void;
   onLong: () => void;
@@ -1055,7 +1085,7 @@ function ReelCell({
       type="button"
       data-testid={testId}
       aria-label={symbol ? t(`symbol.${symbol}`) : t("casket.title")}
-      className={`relative flex h-16 w-16 items-center justify-center border-2 border-ink ${selected ? "bg-gold" : likho ? "bg-cinnabar/15" : "bg-parchment"}`}
+      className={`reel-cell ${selected ? "is-selected" : ""} ${likho ? "is-likho" : ""} ${live ? "is-live" : ""}`}
       onPointerDown={() => {
         fired.current = false;
         timer.current = window.setTimeout(() => {
@@ -1078,16 +1108,25 @@ function ReelCell({
       }}
     >
       {symbol ? <SymbolGlyph id={symbol} /> : null}
-      {pinned ? <Pin className="absolute top-0.5 right-0.5 size-4 text-cinnabar" aria-hidden="true" /> : null}
+      {pinned ? <Pin className="absolute top-0.5 right-0.5 size-3.5 text-cinnabar" aria-hidden="true" /> : null}
     </button>
+  );
+}
+
+function SpinMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M9 4 V20 M15 4 V20" stroke="currentColor" strokeWidth="1.7" />
+    </svg>
   );
 }
 
 function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose?: () => void }) {
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-night/80 p-4" role="dialog" aria-modal="true">
-      <div className="ornament my-auto flex max-h-full w-full max-w-sm flex-col gap-3 overflow-y-auto p-4">
-        <h2 className="font-display text-3xl text-cinnabar">{title}</h2>
+    <div className="dialog-scrim" role="dialog" aria-modal="true">
+      <div className="ornament dialog-card">
+        <h2 className="font-display text-3xl leading-none text-cinnabar">{title}</h2>
         {children}
         {onClose ? (
           <button type="button" className="btn-ghost min-h-12" onClick={onClose}>
