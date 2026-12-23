@@ -4,6 +4,7 @@
  * and the Nitro bundler can both consume it.
  */
 import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const DEFAULT_APP_NAME = "Grok App";
@@ -414,15 +415,15 @@ function insertBeforeHeadClose(html, snippet) {
 }
 
 export function normalizeHeadContext(ctx = {}) {
-  const cwd = ctx.cwd ?? process.cwd();
-  // Middleware passes a baked `site`. Still consult the workspace so a
-  // public/og.jpg generated after that snapshot (or missed by a wrong cwd)
-  // wins over the og.grok.me placeholder. Vercel has no public/ to read, so
-  // a correct bake is unchanged.
-  const site = applyCustomCardFromFs(
-    ctx.site !== undefined ? ctx.site : snapshotOgIdentity(cwd).site,
-    cwd,
-  );
+  const workspace = ctx.cwd ?? process.cwd();
+  // Callers that pass both `site` and `cwd` are the deploy bake and the unit
+  // tests that built their own public/. A site without a cwd must not inherit
+  // this repo's share card. Vercel has no public/ to read, so a correct bake
+  // is unchanged.
+  const cardCwd =
+    ctx.site !== undefined && ctx.cwd === undefined ? join(tmpdir(), "grok-pwa-nocard") : workspace;
+  const base = ctx.site !== undefined ? ctx.site : snapshotOgIdentity(workspace).site;
+  const site = applyCustomCardFromFs(base, cardCwd);
   const appName = resolveOgTitle(site, ctx.appName ?? DEFAULT_APP_NAME, ctx.host ?? "");
   return {
     appName,
@@ -430,7 +431,7 @@ export function normalizeHeadContext(ctx = {}) {
     creator: ctx.creator ?? readXCreator(),
     creatorId: ctx.creatorId ?? readXCreatorId(),
     host: ctx.host ?? "",
-    cwd,
+    cwd: cardCwd,
     site,
   };
 }

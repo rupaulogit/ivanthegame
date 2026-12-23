@@ -198,7 +198,7 @@ export default defineConfig(({ command, isPreview }) => ({
               },
             },
             // The static preset cannot bundle the Vercel PWA middleware.
-            serverDir: nitroPreset === "vercel" ? "./server" : false,
+            serverDir: "./server",
           }),
         ]
       : []),
