@@ -20,6 +20,25 @@ function cloneBattle(battle: BattleState): BattleState {
   };
 }
 
+function relicOn(state: RunState, id: RunState["items"][number]): boolean {
+  return state.items.includes(id);
+}
+
+function weakPlanIndex(plan: readonly SpawnPlanEntry[]): number {
+  let best = -1;
+  let score = -1;
+  for (let index = 0; index < plan.length; index++) {
+    const entry = plan[index];
+    if (!entry) continue;
+    const atk = ENEMY_DEFS[entry.enemyId].atk * (entry.elite ? BALANCE.eliteAtkMul : 1);
+    if (atk > score) {
+      score = atk;
+      best = index;
+    }
+  }
+  return best;
+}
+
 export function startBattle(state: RunState): { state: RunState; events: GameEvent[] } {
   if (state.phase !== "prep") return reject(state, "START_BATTLE", "phase");
   if (state.overflow.length > 0) return reject(state, "START_BATTLE", "overflow");
@@ -30,6 +49,7 @@ export function startBattle(state: RunState): { state: RunState; events: GameEve
     if (!unit) continue;
     const pos = squadPos(index);
     const stats = unitStats(unit, pctMods(state, unit));
+    const hair = relicOn(state, "horsehair") ? 1 + BALANCE.horsehairApsPct / 100 : 1;
     units.push({
       id: unit.id,
       defId: unit.defId,
@@ -40,11 +60,13 @@ export function startBattle(state: RunState): { state: RunState; events: GameEve
       hp: stats.maxHp,
       maxHp: stats.maxHp,
       atk: stats.atk,
-      aps: stats.aps,
+      aps: stats.aps * hair,
       range: stats.range,
       cooldown: 0,
       alive: true,
       flash: 0,
+      shield: relicOn(state, "shield") ? BALANCE.relicShield : 0,
+      firstStrike: relicOn(state, "boots"),
     });
   }
 
@@ -60,6 +82,10 @@ export function startBattle(state: RunState): { state: RunState; events: GameEve
     goldEarned: 0,
     seq: state.nextId,
     shakeUntil: 0,
+    skillUsed: false,
+    skillUntil: 0,
+    revives: relicOn(state, "living") ? 1 : 0,
+    weakIndex: relicOn(state, "deadwater") ? weakPlanIndex(plan) : -1,
   };
   return { state: { ...state, phase: "battle", battle }, events: [{ type: "battle_started" }] };
 }
@@ -158,6 +184,49 @@ function deal(target: { hp: number; alive: boolean; flash: number }, amount: num
   return damage;
 }
 
+function dealUnit(battle: BattleState, unit: BattleUnit, amount: number): number {
+  let damage = Math.max(1, Math.floor(amount));
+  const shield = unit.shield ?? 0;
+  if (shield > 0) {
+    const absorbed = shield < damage ? shield : damage;
+    unit.shield = shield - absorbed;
+    damage -= absorbed;
+  }
+  unit.flash = BALANCE.flashTicks;
+  if (damage <= 0) return 0;
+  unit.hp -= damage;
+  if (unit.hp <= 0) {
+    if (battle.revives > 0) {
+      battle.revives -= 1;
+      unit.hp = Math.max(1, Math.floor(unit.maxHp * BALANCE.reviveFrac));
+      unit.alive = true;
+    } else {
+      unit.hp = 0;
+      unit.alive = false;
+    }
+  }
+  return damage;
+}
+
+const SKILL_TICKS = 5 * BALANCE.battleHz;
+const SKILL_APS = 1.2;
+const SKILL_SHIELD = 0.15;
+
+export function useHeroSkill(state: RunState): { state: RunState; events: GameEvent[] } {
+  if (state.phase !== "battle" || !state.battle || state.battle.finished) {
+    return reject(state, "USE_HERO_SKILL", "phase");
+  }
+  if (state.battle.skillUsed) return reject(state, "USE_HERO_SKILL", "used");
+  const battle = cloneBattle(state.battle);
+  battle.skillUsed = true;
+  battle.skillUntil = battle.tick + SKILL_TICKS;
+  for (const unit of battle.units) {
+    if (!unit.alive) continue;
+    unit.shield = (unit.shield ?? 0) + Math.floor(unit.maxHp * SKILL_SHIELD);
+  }
+  return { state: { ...state, battle }, events: [{ type: "hero_skill" }] };
+}
+
 function moveMelee(battle: BattleState, enemy: BattleEnemy, step: number) {
   const blocker = frontUnit(battle, enemy.lane);
   if (!blocker) {
@@ -215,7 +284,12 @@ export function stepBattle(state: RunState, emitEvents = true): { state: RunStat
   while (battle.spawnIndex < battle.plan.length) {
     const entry = battle.plan[battle.spawnIndex];
     if (!entry || entry.tick > battle.tick) break;
+    const weakening = relicOn(state, "deadwater") && battle.spawnIndex === battle.weakIndex;
     const id = spawnEnemy(battle, entry, state.wave);
+    if (weakening) {
+      const spawned = battle.enemies[battle.enemies.length - 1];
+      if (spawned) spawned.atk = Math.max(1, Math.floor((spawned.atk * (100 - BALANCE.deadWaterPct)) / 100));
+    }
     battle.spawnIndex += 1;
     if (emitEvents) events.push({ type: "enemy_spawned", id });
   }
@@ -227,21 +301,29 @@ export function stepBattle(state: RunState, emitEvents = true): { state: RunStat
     else moveMelee(battle, enemy, step);
     if (enemy.alive && enemy.y >= BALANCE.izbaY) {
       enemy.alive = false;
-      izbaHp -= enemy.leakDamage;
+      let leak = enemy.leakDamage;
+      if (relicOn(state, "birch")) leak = Math.max(1, Math.floor((leak * (100 - BALANCE.birchPct)) / 100));
+      izbaHp -= leak;
       battle.shakeUntil = battle.tick + BALANCE.flashTicks;
-      if (emitEvents) events.push({ type: "izba_damaged", amount: enemy.leakDamage });
+      if (emitEvents) events.push({ type: "izba_damaged", amount: leak });
     }
   }
 
   const units = battle.units.slice().sort((a, b) => a.id - b.id);
+  const skilled = battle.skillUsed && battle.tick <= battle.skillUntil;
   for (const unit of units) {
     if (!unit.alive) continue;
     unit.cooldown -= DT;
     if (unit.cooldown > 0) continue;
     const target = nearestEnemy(battle, unit);
     if (!target) continue;
-    const damage = deal(target, unit.atk);
-    unit.cooldown = 1 / unit.aps;
+    let atk = unit.atk;
+    if (unit.firstStrike) {
+      atk = Math.floor(atk * BALANCE.bootsAtkMul);
+      unit.firstStrike = false;
+    }
+    const damage = deal(target, atk);
+    unit.cooldown = 1 / (unit.aps * (skilled ? SKILL_APS : 1));
     unit.flash = BALANCE.flashTicks;
     if (emitEvents) events.push({ type: "unit_attacked", sourceId: unit.id, targetId: target.id, damage });
     if (!target.alive) {
@@ -261,10 +343,27 @@ export function stepBattle(state: RunState, emitEvents = true): { state: RunStat
     const dx = target.x - enemy.x;
     const dy = target.y - enemy.y;
     const reach = enemy.role === "flying" ? enemy.range : BALANCE.meleeStop;
-    if (dx * dx + dy * dy > reach * reach) continue;
-    const damage = deal(target, enemy.atk * enrage);
+    if (dx * dx + dy * dy > reach * reach + 1e-9) continue;
+    const damage = dealUnit(battle, target, enemy.atk * enrage);
     enemy.cooldown = 1 / enemy.aps;
-    if (emitEvents) events.push({ type: "unit_attacked", sourceId: enemy.id, targetId: target.id, damage });
+    if (emitEvents && damage > 0) events.push({ type: "unit_attacked", sourceId: enemy.id, targetId: target.id, damage });
+  }
+
+  if (relicOn(state, "firefeather") && battle.tick % BALANCE.featherTicks === 0) {
+    let ember: BattleEnemy | null = null;
+    for (const enemy of battle.enemies) {
+      if (!enemy.alive) continue;
+      if (!ember || enemy.y < ember.y || (enemy.y === ember.y && enemy.id < ember.id)) ember = enemy;
+    }
+    if (ember) {
+      const damage = deal(ember, BALANCE.featherDamage);
+      if (emitEvents) events.push({ type: "unit_attacked", sourceId: 0, targetId: ember.id, damage });
+      if (!ember.alive) {
+        gold += ember.cost;
+        battle.goldEarned += ember.cost;
+        if (emitEvents) events.push({ type: "enemy_died", id: ember.id, gold: ember.cost });
+      }
+    }
   }
 
   if (izbaHp <= 0) {

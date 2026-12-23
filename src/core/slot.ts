@@ -3,7 +3,7 @@ import type { SymbolId } from "../data/ids.ts";
 import { SYMBOL_BY_ID } from "../data/symbols.ts";
 import { WAVE_DEFS } from "../data/waves.ts";
 import { isSquadOpen, makeUnit, placeUnit } from "./army.ts";
-import { absorbTargets, absorbUnits } from "./brotherhood.ts";
+import { absorbKind, absorbTargets, absorbUnits } from "./brotherhood.ts";
 import { drawStream } from "./rng.ts";
 import type { GameEvent, RunState, SlotRef, SpawnPlanEntry, Unit } from "./types.ts";
 import { rollSymbol, weightTable } from "./weights.ts";
@@ -13,6 +13,10 @@ export type Roller = (state: RunState) => { state: RunState; symbol: SymbolId };
 export function defaultRoller(state: RunState): { state: RunState; symbol: SymbolId } {
   const drawn = drawStream(state, "slot");
   return { state: drawn.state, symbol: rollSymbol(weightTable(drawn.state), drawn.value) };
+}
+
+export function pinCap(state: RunState): number {
+  return BALANCE.pinLimit + (state.items.includes("clew") ? BALANCE.clewPins : 0);
 }
 
 export function findTriples(grid: readonly (SymbolId | null)[]): { cells: number[]; symbol: SymbolId }[] {
@@ -158,7 +162,7 @@ export function togglePin(state: RunState, cell: number): { state: RunState; eve
   if (state.grid[cell] === null) return reject(state, "TOGGLE_PIN", "empty");
   let count = 0;
   for (const pinned of pins) if (pinned) count += 1;
-  if (count >= BALANCE.pinLimit) return reject(state, "TOGGLE_PIN", "limit");
+  if (count >= pinCap(state)) return reject(state, "TOGGLE_PIN", "limit");
   pins[cell] = true;
   return { state: { ...state, pins }, events: [{ type: "pin_changed", cell, pinned: true }] };
 }
@@ -292,4 +296,34 @@ export function moveUnit(state: RunState, from: SlotRef, to: SlotRef): { state: 
   writeSlot(squad, bench, to, source);
   writeSlot(squad, bench, from, dest);
   return { state: { ...state, squad, bench }, events: [{ type: "unit_moved" }] };
+}
+
+/** Deliberate cross-brotherhood. Same-species merges stay on MOVE_UNIT. */
+export function swearUnit(state: RunState, host: SlotRef, guest: SlotRef): { state: RunState; events: GameEvent[] } {
+  if (state.phase !== "prep") return reject(state, "SWEAR_UNIT", "phase");
+  if (state.overflow.length > 0) return reject(state, "SWEAR_UNIT", "overflow");
+  if (!validSlot(state, host) || !validSlot(state, guest)) return reject(state, "SWEAR_UNIT", "slot");
+  if (host.area === guest.area && host.index === guest.index) return reject(state, "SWEAR_UNIT", "same");
+  const squad = state.squad.slice();
+  const bench = state.bench.slice();
+  const hostUnit = readSlot(squad, bench, host);
+  const guestUnit = readSlot(squad, bench, guest);
+  if (!hostUnit || !guestUnit) return reject(state, "SWEAR_UNIT", "empty");
+  if (absorbKind(hostUnit, guestUnit) !== "cross") return reject(state, "SWEAR_UNIT", "kind");
+  const next = absorbUnits(hostUnit, guestUnit);
+  if (!next) return reject(state, "SWEAR_UNIT", "absorb");
+  writeSlot(squad, bench, host, next);
+  writeSlot(squad, bench, guest, null);
+  return {
+    state: { ...state, squad, bench },
+    events: [
+      {
+        type: "unit_absorbed",
+        hostId: next.id,
+        guestDef: guestUnit.defId,
+        kind: "cross",
+        stars: next.stars,
+      },
+    ],
+  };
 }

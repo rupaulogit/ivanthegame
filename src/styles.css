@@ -48,18 +48,75 @@
   }
 }
 
+.menu-art {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  border: 1.5px solid var(--color-ink);
+  background-color: #1a2420;
+  background-position: center top;
+  background-size: cover;
+  box-shadow: inset 0 0 0 3px var(--color-gold);
+}
+
+.menu-title {
+  margin: 0;
+  padding: 0.85rem 0.8rem 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 8cqi, 2.4rem);
+  font-weight: 400;
+  line-height: 1.05;
+  color: #fff0cb;
+  text-align: center;
+  text-shadow: 0 2px 0 #241c18;
+}
+
+.menu-blurb {
+  margin: 0;
+  padding: 2.2rem 0.85rem 0.85rem;
+  background: linear-gradient(transparent, rgba(17, 28, 26, 0.88) 42%);
+  color: #fff0cb;
+  font-size: 1rem;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.book-portrait {
+  display: block;
+  width: 4.5rem;
+  height: 6rem;
+  object-fit: contain;
+  object-position: center bottom;
+}
+
+.casket-art {
+  display: block;
+  width: 6.5rem;
+  height: 3.6rem;
+  object-fit: contain;
+}
+
+.unit-portrait {
+  object-fit: contain;
+  object-position: center bottom;
+}
+
 .letterbox {
   min-height: 100dvh;
-  display: grid;
-  place-items: center;
+  height: 100dvh;
+  display: flex;
+  justify-content: center;
   background:
     radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--color-gold) 22%, transparent), transparent 42%),
     var(--color-night);
 }
 
 .stage {
-  width: min(100vw, calc(100dvh * 9 / 16));
-  height: min(100dvh, calc(100vw * 16 / 9));
+  width: min(100vw, 520px);
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -110,15 +167,61 @@
   padding-left: max(0.55rem, env(safe-area-inset-left));
 }
 
-.play-scroll {
+.play-fit {
   display: flex;
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 0.4rem;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  gap: 0.35rem;
+  overflow: hidden;
+}
+
+.scene-card.is-casket {
+  flex: 0.7 1 0;
+  min-height: 6.2rem;
+}
+
+.scene-card.is-squad {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.field-hits {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.field-hit {
+  position: absolute;
+  display: flex;
+  width: 33%;
+  height: 14%;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+.field-hit.is-selected {
+  border-color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-gold) 42%, transparent);
+}
+
+.field-hit.is-locked {
+  background: color-mix(in srgb, var(--color-shadow) 42%, transparent);
+}
+
+.field-hit.is-afford {
+  background: color-mix(in srgb, var(--color-gold) 30%, transparent);
+}
+
+.action-grid.is-battle {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .game-header {
@@ -286,6 +389,13 @@
   overflow-x: auto;
 }
 
+.relic-row {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.25rem;
+  overflow: hidden;
+}
+
 .chip {
   flex-shrink: 0;
   border: 1.5px solid var(--color-ink);
@@ -297,8 +407,8 @@
 
 .scene-card {
   display: flex;
-  min-height: 16rem;
-  flex: 1 0 auto;
+  min-height: 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 0.35rem;
   padding: 0.4rem;
@@ -306,7 +416,7 @@
 
 .scene-frame {
   position: relative;
-  min-height: 11rem;
+  min-height: 0;
   flex: 1 1 auto;
   overflow: hidden;
   border: 1.5px solid var(--color-ink);
@@ -337,8 +447,7 @@
 .bench-strip,
 .casket,
 .instruction,
-.chip-row,
-.scene-card {
+.chip-row {
   flex-shrink: 0;
 }
 
@@ -636,13 +745,19 @@ button:disabled {
 
 @container stage (max-height: 700px) {
   .play-shell,
-  .play-scroll {
+  .play-fit {
     gap: 0.28rem;
   }
 
   .scene-frame,
-  .scene-card {
-    min-height: 9rem;
+  .scene-card,
+  .scene-card.is-squad,
+  .scene-card.is-casket {
+    min-height: 0;
+  }
+
+  .casket-art {
+    display: none;
   }
 
   .squad-cell {
@@ -663,7 +778,7 @@ button:disabled {
 @container stage (max-height: 650px) {
   .scene-frame,
   .scene-card {
-    min-height: 7.15rem;
+    min-height: 0;
   }
 
   .squad-cell {
@@ -686,7 +801,7 @@ button:disabled {
 
 @container stage (max-height: 520px) {
   .scene-frame {
-    min-height: 8rem;
+    min-height: 0;
   }
 
   .reel-row {

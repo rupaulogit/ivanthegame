@@ -80,5 +80,6 @@ function firstOpenSquad(squad: (Unit | null)[], unlocked: readonly boolean[]): n
 
 export function luckOf(state: RunState): number {
   const ivan = state.squad.some((unit) => unit?.defId === "hero_ivan");
-  return clamp(ivan ? BALANCE.ivanLuck : 0, BALANCE.luckMin, BALANCE.luckMax);
+  const relic = state.items.includes("horseshoe") ? BALANCE.horseshoeLuck : 0;
+  return clamp((ivan ? BALANCE.ivanLuck : 0) + relic, BALANCE.luckMin, BALANCE.luckMax);
 }

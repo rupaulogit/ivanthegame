@@ -1,6 +1,14 @@
-import type { SymbolId } from "../core/types.ts";
+import type { SymbolId, UnitDefId } from "../core/types.ts";
+import { ART_URL } from "../render/art.ts";
 
 const box = "0 0 64 64";
+
+export function UnitMark({ id }: { id: UnitDefId }) {
+  const url = ART_URL[id];
+  if (url) return <img className="symbol-glyph unit-portrait" src={url} alt="" />;
+  const symbol: SymbolId = id === "unit_goat" ? "goat" : id === "unit_cat" ? "cat" : id === "unit_bear" ? "bear" : "coin";
+  return <SymbolGlyph id={symbol} />;
+}
 
 export function SymbolGlyph({ id }: { id: SymbolId }) {
   if (id === "goat") {

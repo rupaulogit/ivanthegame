@@ -44,6 +44,20 @@ export const BALANCE = {
   izbaY: 10,
   ivanLane: 1,
   ivanRow: 0,
+  horsehairApsPct: 12,
+  bootsAtkMul: 1.5,
+  featherTicks: 90,
+  featherDamage: 4,
+  deadWaterPct: 15,
+  clewPins: 1,
+  honeyHpPct: 12,
+  honeyAtkPct: 8,
+  arrowAtkPct: 15,
+  birchPct: 25,
+  horseshoeLuck: 8,
+  gusliAtkPct: 10,
+  relicShield: 8,
+  reviveFrac: 0.3,
 } as const;
 
 export const STAR_MULT = { 1: 1, 2: 1.8, 3: 3.24 } as const;

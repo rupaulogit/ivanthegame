@@ -2,6 +2,7 @@ import { ROW_Y } from "../data/balance.ts";
 import type { BattleEnemy, RunState, UnitDefId } from "../core/types.ts";
 import { squadPos } from "../core/army.ts";
 import { laneX, PAL, yFrac } from "./palette.ts";
+import { spriteOf } from "./art.ts";
 
 let specks: { x: number; y: number }[] | null = null;
 
@@ -139,6 +140,25 @@ function bar(ctx: CanvasRenderingContext2D, x: number, y: number, pct: number) {
   ctx.fillRect(x - width / 2, y, Math.max(0, width * pct), 5);
 }
 
+function coverImage(ctx: CanvasRenderingContext2D, image: HTMLImageElement, width: number, height: number) {
+  const ratio = image.naturalWidth / image.naturalHeight;
+  const frame = width / height;
+  let dw = width;
+  let dh = height;
+  let dx = 0;
+  let dy = 0;
+  if (ratio > frame) {
+    dh = height;
+    dw = height * ratio;
+    dx = (width - dw) / 2;
+  } else {
+    dw = width;
+    dh = width / ratio;
+    dy = (height - dh) / 2;
+  }
+  ctx.drawImage(image, dx, dy, dw, dh);
+}
+
 function drawActor(
   ctx: CanvasRenderingContext2D,
   id: UnitDefId | BattleEnemy["defId"],
@@ -152,10 +172,17 @@ function drawActor(
   reduceMotion: boolean,
 ) {
   const squash = reduceMotion ? 1 : 1 + ((frame + Math.floor(x)) % 2 === 0 ? 0.06 : -0.04);
+  const painted = spriteOf(id);
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(1, squash);
-  puppet(ctx, id, flash > 0);
+  if (painted) {
+    const height = id === "unit_bear" ? 96 : id === "hero_ivan" ? 88 : 78;
+    const width = height * (painted.naturalWidth / painted.naturalHeight);
+    ctx.drawImage(painted, -width / 2, -height * 0.78, width, height);
+  } else {
+    puppet(ctx, id, flash > 0);
+  }
   ctx.restore();
   if (maxHp > 0) bar(ctx, x, y - 34, hp / maxHp);
   if (stars > 1) {
@@ -411,11 +438,28 @@ export function drawField(
   if (!ctx) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
-  ctx.fillStyle = PAL.parchment;
-  ctx.fillRect(0, 0, cssW, cssH);
-  ctx.fillStyle = "rgba(53, 37, 28, 0.045)";
-  for (const speck of paperSpecks()) ctx.fillRect(speck.x * cssW, speck.y * cssH, 2, 2);
-  drawScenery(ctx, cssW, cssH, timeMs, reduceMotion);
+  const bridge = spriteOf("bridge");
+  if (bridge) {
+    coverImage(ctx, bridge, cssW, cssH);
+    ctx.fillStyle = "rgba(36, 28, 24, 0.12)";
+    ctx.fillRect(0, 0, cssW, cssH);
+    for (let lane = 0; lane < 3; lane++) {
+      const x = laneX(lane, cssW);
+      const plankW = Math.max(18, cssW * 0.16);
+      ctx.fillStyle = lane === 1 ? "rgba(245, 197, 103, 0.16)" : "rgba(243, 229, 195, 0.1)";
+      ctx.strokeStyle = "rgba(53, 37, 28, 0.35)";
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, x - plankW / 2, cssH * 0.16, plankW, cssH * 0.7, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = PAL.parchment;
+    ctx.fillRect(0, 0, cssW, cssH);
+    ctx.fillStyle = "rgba(53, 37, 28, 0.045)";
+    for (const speck of paperSpecks()) ctx.fillRect(speck.x * cssW, speck.y * cssH, 2, 2);
+    drawScenery(ctx, cssW, cssH, timeMs, reduceMotion);
+  }
 
   const frame = Math.floor((timeMs / 1000) * 12);
   const battle = state.battle;
@@ -458,7 +502,7 @@ export function drawField(
         stars: 0,
       });
     }
-  } else if (state.phase !== "prep") {
+  } else {
     for (let index = 0; index < state.squad.length; index++) {
       const unit = state.squad[index];
       if (!unit) continue;

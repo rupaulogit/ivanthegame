@@ -1,10 +1,10 @@
 import { BALANCE } from "../data/balance.ts";
 import { luckOf, makeUnit, squadIndex, startingUnlocked } from "./army.ts";
 import { ivanTitle } from "./brotherhood.ts";
-import { startBattle, stepBattle } from "./battle.ts";
+import { startBattle, stepBattle, useHeroSkill } from "./battle.ts";
 import { splitStreams } from "./rng.ts";
 import { takeReward, unlockCell } from "./rewards.ts";
-import { absorbOverflow, buildPlan, buySpin, moveUnit, pickCells, releaseOverflow, spin, spinPrice, togglePin } from "./slot.ts";
+import { absorbOverflow, buildPlan, buySpin, moveUnit, pickCells, releaseOverflow, spin, spinPrice, swearUnit, togglePin } from "./slot.ts";
 import type { Command, DispatchOpts, DispatchResult, RunState } from "./types.ts";
 
 export function present(state: RunState) {
@@ -135,6 +135,10 @@ function route(state: RunState, command: Command): DispatchResult {
     }
     case "UNLOCK_CELL":
       return unlockCell(state, command.index);
+    case "USE_HERO_SKILL":
+      return useHeroSkill(state);
+    case "SWEAR_UNIT":
+      return swearUnit(state, command.host, command.guest);
     default: {
       const exhaustive: never = command;
       return { state, events: [{ type: "rejected", command: String(exhaustive), reason: "unknown" }] };

@@ -1,4 +1,5 @@
 import { ABSORB, BONDS, TITLES, TRAITS, type BondDef, type TitleDef, type TitleId } from "../data/brotherhood.ts";
+import { BALANCE } from "../data/balance.ts";
 import { ITEM_MOD } from "../data/rewards.ts";
 import { UNIT_DEFS } from "../data/units.ts";
 import { isSquadOpen, unitStats } from "./army.ts";
@@ -135,6 +136,13 @@ export function pctMods(state: RunState, unit: Unit): PctMods {
   for (const item of state.items) {
     if (item === "ribbon") hpPct += ITEM_MOD.ribbonHpPct;
     if (item === "spindle") atkPct += ITEM_MOD.spindleAtkPct;
+    const role = UNIT_DEFS[unit.defId].role;
+    if (item === "honey" && role === "tank") {
+      hpPct += BALANCE.honeyHpPct;
+      atkPct += BALANCE.honeyAtkPct;
+    }
+    if (item === "arrow" && role === "ranged") atkPct += BALANCE.arrowAtkPct;
+    if (item === "gusli" && unit.sworn.length > 0) atkPct += BALANCE.gusliAtkPct;
   }
   return { hpPct, atkPct };
 }

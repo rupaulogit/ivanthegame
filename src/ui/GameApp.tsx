@@ -1,4 +1,4 @@
-import { BookOpen, Lock, Pin, Settings, Star, Swords, Trophy } from "lucide-react";
+import { BookOpen, Pin, Settings, Star, Swords, Trophy } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isSquadOpen, makeUnit, squadIndex, unitStats } from "../core/army.ts";
 import { absorbTargets, activeBonds, pctMods } from "../core/brotherhood.ts";
@@ -6,12 +6,14 @@ import { dispatch, present } from "../core/dispatch.ts";
 import type { Command, GameEvent, RunState, SlotRef, SymbolId, Unit, UnitDefId } from "../core/types.ts";
 import { symbolChances } from "../core/weights.ts";
 import { bondsOf, TRAITS } from "../data/brotherhood.ts";
+import { UNIT_DEFS } from "../data/units.ts";
 import { SYMBOLS } from "../data/symbols.ts";
 import { t } from "../locales/i18n.ts";
 import { primeGusli, setGusliMuted, setGusliPace } from "../platform/gusli.ts";
-import { DEFAULT_META, META_KEY, parseMeta, parseRun, RUN_KEY, webPlatform, type Meta } from "../platform/storage.ts";
-import { drawField } from "../render/draw-field.ts";
-import { SymbolGlyph } from "./glyphs.tsx";
+import { DEFAULT_META, encodeRun, META_KEY, parseMeta, parseRun, RUN_KEY, webPlatform, type Meta } from "../platform/storage.ts";
+import { drawField, squadAnchor } from "../render/draw-field.ts";
+import { ART_URL } from "../render/art.ts";
+import { SymbolGlyph, UnitMark } from "./glyphs.tsx";
 import { advanceLesson, clampLesson, lessonCaption, type Lesson } from "./lesson.ts";
 import { GameHeader, InstructionPlate, PlayerHUD } from "./play-chrome.tsx";
 
@@ -40,6 +42,9 @@ export function GameApp() {
   const [spinning, setSpinning] = useState(false);
   const [stopped, setStopped] = useState(3);
   const [flick, setFlick] = useState(0);
+  const [settingsFrom, setSettingsFrom] = useState<"menu" | "play">("menu");
+  const [confirm, setConfirm] = useState<null | "new" | "reset">(null);
+  const [prepView, setPrepView] = useState<"casket" | "squad">("casket");
   const metaRef = useRef(meta);
   metaRef.current = meta;
   const runRef = useRef(run);
@@ -48,7 +53,7 @@ export function GameApp() {
   speedRef.current = speed;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  const savedPrep = useRef("");
+  const saveRev = useRef(0);
   const scoredRun = useRef("");
 
   useEffect(() => {
@@ -67,12 +72,12 @@ export function GameApp() {
   }, []);
 
   useEffect(() => {
-    if (!run || run.phase !== "prep") return;
-    const key = `${run.seed}:${run.wave}`;
-    if (savedPrep.current === key) return;
-    savedPrep.current = key;
+    if (!run || run.phase === "summary") return;
+    const tick = run.battle?.tick ?? 0;
+    if (run.phase === "battle" && tick !== 0 && tick % 30 !== 0) return;
+    saveRev.current += 1;
     setResume(run);
-    void webPlatform.save(RUN_KEY, JSON.stringify(run));
+    void webPlatform.save(RUN_KEY, encodeRun(run, saveRev.current));
   }, [run]);
 
   useEffect(() => {
@@ -95,10 +100,20 @@ export function GameApp() {
 
   useEffect(() => {
     const onHide = () => {
-      if (document.hidden) setPaused(true);
+      if (!document.hidden) return;
+      const current = runRef.current;
+      if (current?.phase === "battle") setPaused(true);
+      if (current && current.phase !== "summary") {
+        saveRev.current += 1;
+        void webPlatform.save(RUN_KEY, encodeRun(current, saveRev.current));
+      }
     };
     document.addEventListener("visibilitychange", onHide);
-    return () => document.removeEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onHide);
+    };
   }, []);
 
   useEffect(() => {
@@ -123,14 +138,15 @@ export function GameApp() {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (!pausedRef.current) {
-        acc += dt;
+        acc += dt * speedRef.current;
         const step = 1 / 30;
         let ticks = 0;
-        const cap = 6 * speedRef.current;
+        const cap = 8;
         while (acc >= step && ticks < cap) {
           acc -= step;
           ticks += 1;
         }
+        if (acc > step) acc = step;
         if (ticks > 0) {
           setRun((current) => {
             if (!current || current.phase !== "battle") return current;
@@ -178,8 +194,9 @@ export function GameApp() {
   }
 
   function note(events: GameEvent[]) {
-    let message: string | null = null;
+    const bits: string[] = [];
     for (const event of events) {
+      let message: string | null = null;
       if (event.type === "unit_gained") {
         remember(event.defId);
         message = t("toast.pick", { name: t(`unit.${event.defId}.name`) });
@@ -195,12 +212,14 @@ export function GameApp() {
       else if (event.type === "spin_bought") message = t("toast.buy");
       else if (event.type === "cell_unlocked") message = t("toast.cell");
       else if (event.type === "reward_taken") message = t("toast.reward", { name: t(`reward.${event.id}.name`) });
+      else if (event.type === "hero_skill") message = t("toast.skill");
       else if (event.type === "rejected" && event.reason === "charges") message = t("toast.noreel");
       else if (event.type === "rejected" && event.command === "UNLOCK_CELL" && event.reason === "gold") message = t("toast.nogold");
+      if (message && !bits.includes(message)) bits.push(message);
     }
-    if (!message) return;
-    setToast(message);
-    window.setTimeout(() => setToast(null), 1400);
+    if (bits.length === 0) return;
+    setToast(bits.slice(0, 3).join(" · "));
+    window.setTimeout(() => setToast(null), 1600);
   }
 
   function syncLesson(state: RunState | null, events: GameEvent[]) {
@@ -228,14 +247,40 @@ export function GameApp() {
   }
 
   function playNew() {
-    savedPrep.current = "";
     scoredRun.current = "";
     setHeld(null);
     setChosen([]);
     setPaused(false);
     setChancesOpen(false);
+    setConfirm(null);
+    setPrepView("casket");
     send({ type: "START_RUN", seed: freshSeed() });
     setScreen("play");
+  }
+
+  function requestNew() {
+    if ((runRef.current && runRef.current.phase !== "summary") || resume) setConfirm("new");
+    else playNew();
+  }
+
+  function resetProgress() {
+    const fresh = { ...DEFAULT_META };
+    metaRef.current = fresh;
+    setMeta(fresh);
+    setRun(null);
+    setResume(null);
+    runRef.current = null;
+    setConfirm(null);
+    setSettingsFrom("menu");
+    void webPlatform.save(META_KEY, JSON.stringify(fresh));
+    void webPlatform.clear(RUN_KEY);
+    setScreen("menu");
+  }
+
+  function openSettings(from: "menu" | "play") {
+    if (from === "play" && runRef.current?.phase === "battle") setPaused(true);
+    setSettingsFrom(from);
+    setScreen("settings");
   }
 
   function updateMeta(patch: Partial<Meta>) {
@@ -251,7 +296,7 @@ export function GameApp() {
         {screen === "menu" ? (
           <Menu
             canContinue={Boolean((run && run.phase !== "summary") || (!run && resume))}
-            onPlay={playNew}
+            onPlay={requestNew}
             onContinue={() => {
               const current = run ?? resume;
               if (!run && resume) {
@@ -259,11 +304,12 @@ export function GameApp() {
                 setRun(resume);
               }
               syncLesson(current, []);
+              setPrepView("casket");
               setScreen("play");
             }}
             onBook={() => setScreen("book")}
             onRecords={() => setScreen("records")}
-            onSettings={() => setScreen("settings")}
+            onSettings={() => openSettings("menu")}
           />
         ) : null}
         {screen === "book" ? <Book meta={meta} onBack={() => setScreen("menu")} /> : null}
@@ -278,18 +324,8 @@ export function GameApp() {
               if (!next) primeGusli();
               updateMeta({ muted: next });
             }}
-            onReset={() => {
-              const fresh = { ...DEFAULT_META };
-              metaRef.current = fresh;
-              setMeta(fresh);
-              setRun(null);
-              setResume(null);
-              runRef.current = null;
-              void webPlatform.save(META_KEY, JSON.stringify(fresh));
-              void webPlatform.clear(RUN_KEY);
-              setScreen("menu");
-            }}
-            onBack={() => setScreen(run ? "play" : "menu")}
+            onReset={() => setConfirm("reset")}
+            onBack={() => setScreen(settingsFrom)}
           />
         ) : null}
         {screen === "play" && run ? (
@@ -305,8 +341,10 @@ export function GameApp() {
             spinning={spinning}
             stopped={stopped}
             flick={flick}
+            prepView={prepView}
+            onPrepView={setPrepView}
             onMenu={() => setScreen("menu")}
-            onSettings={() => setScreen("settings")}
+            onSettings={() => openSettings("play")}
             onSend={send}
             onChoose={setChosen}
             onHold={setHeld}
@@ -316,6 +354,20 @@ export function GameApp() {
             onAgain={playNew}
             onSkipLesson={() => updateMeta({ lesson: 5 })}
           />
+        ) : null}
+        {confirm ? (
+          <Dialog
+            title={confirm === "new" ? t("confirm.newTitle") : t("confirm.resetTitle")}
+            onClose={() => setConfirm(null)}
+          >
+            <p className="text-lg leading-snug">{confirm === "new" ? t("confirm.newBody") : t("confirm.resetBody")}</p>
+            <button type="button" className="btn-primary min-h-12" onClick={confirm === "new" ? playNew : resetProgress}>
+              {t("confirm.yes")}
+            </button>
+            <button type="button" className="btn-ghost min-h-12" onClick={() => setConfirm(null)}>
+              {t("confirm.no")}
+            </button>
+          </Dialog>
         ) : null}
       </div>
     </div>
@@ -338,18 +390,23 @@ function Menu({
   onSettings: () => void;
 }) {
   return (
-    <div className="sheet flex h-full flex-col gap-4">
-      <div className="ornament flex flex-1 flex-col items-center justify-center gap-4 px-3 py-6 text-center">
-        <p className="font-display text-4xl leading-tight text-cinnabar">{t("app.title")}</p>
-        <p className="max-w-sm text-lg leading-snug">{t("menu.blurb")}</p>
+    <div className="sheet flex h-full flex-col gap-3">
+      <div className="menu-art" style={{ backgroundImage: `url(${ART_URL.menu})` }}>
+        <h1 className="menu-title">{t("app.title")}</h1>
+        <p className="menu-blurb">{t("menu.blurb")}</p>
       </div>
-      <button type="button" data-testid="play" className="btn-primary min-h-14" onClick={onPlay}>
+      <button
+        type="button"
+        data-testid={canContinue ? "continue" : "play"}
+        className="btn-primary min-h-14"
+        onClick={canContinue ? onContinue : onPlay}
+      >
         <Swords aria-hidden="true" />
-        {t("menu.play")}
+        {canContinue ? t("menu.continue") : t("menu.start")}
       </button>
       {canContinue ? (
-        <button type="button" data-testid="continue" className="btn-ghost min-h-12" onClick={onContinue}>
-          {t("menu.continue")}
+        <button type="button" data-testid="play" className="btn-ghost min-h-12" onClick={onPlay}>
+          {t("menu.new")}
         </button>
       ) : null}
       <div className="flex flex-col gap-2">
@@ -387,8 +444,10 @@ function Book({ meta, onBack }: { meta: Meta; onBack: () => void }) {
               {known ? (
                 <>
                   <h2 className="text-lg font-bold">{t(`unit.${id}.name`)}</h2>
+                  <img className="book-portrait" src={ART_URL[id]} alt="" />
                   <p className="text-lg leading-snug">{t(`unit.${id}.blurb`)}</p>
                   <p className="text-lg text-gzhel">{t("book.stats", { hp: stats.maxHp, atk: stats.atk })}</p>
+                  <p className="text-lg">{t("book.role", { name: t(`role.${UNIT_DEFS[id].role}`) })}</p>
                   <p className="text-lg">{t("book.trait", { name: t(`trait.${trait.id}.name`) })}</p>
                   <p className="text-lg leading-snug">{t(`trait.${trait.id}.blurb`)}</p>
                   <p className="text-lg leading-snug">{t("book.bonds", { names: bonds })}</p>
@@ -470,6 +529,8 @@ function Play({
   spinning,
   stopped,
   flick,
+  prepView,
+  onPrepView,
   onMenu,
   onSettings,
   onSend,
@@ -492,6 +553,8 @@ function Play({
   spinning: boolean;
   stopped: number;
   flick: number;
+  prepView: "casket" | "squad";
+  onPrepView: (view: "casket" | "squad") => void;
   onMenu: () => void;
   onSettings: () => void;
   onSend: (command: Command) => void;
@@ -512,11 +575,22 @@ function Play({
   const captionKey = teaching ? lessonCaption(lesson, run.phase) : "";
   const mark = (step: Lesson) => (teaching && prep && lesson === step ? "lesson-mark" : "");
   const [inspect, setInspect] = useState(false);
+  const [swearOpen, setSwearOpen] = useState(false);
   const heldUnit = held ? (held.area === "bench" ? run.bench[held.index] : run.squad[held.index]) : null;
+  const benchCount = run.bench.filter((unit) => unit !== null).length;
+  const swearTargets = heldUnit ? absorbTargets(run, heldUnit).filter((target) => target.kind === "cross") : [];
+  const canSkill = run.phase === "battle" && Boolean(run.battle) && !run.battle?.skillUsed && !run.battle?.finished;
 
   useEffect(() => {
-    if (!held) setInspect(false);
+    if (!held) {
+      setInspect(false);
+      setSwearOpen(false);
+    }
   }, [held]);
+
+  useEffect(() => {
+    if (run.phase !== "prep") onChoose([]);
+  }, [run.phase, onChoose]);
 
   function face(index: number): SymbolId | null {
     const symbol = run.grid[index] ?? null;
@@ -530,6 +604,12 @@ function Play({
     if (!symbol || symbol === "likho" || run.pins[index]) return;
     if (chosen.includes(index)) onChoose(chosen.filter((cell) => cell !== index));
     else if (chosen.length < run.picksLeft) onChoose([...chosen, index]);
+  }
+
+  function pinCell(index: number) {
+    if (spinning || run.phase !== "prep") return;
+    onChoose(chosen.filter((cell) => cell !== index));
+    onSend({ type: "TOGGLE_PIN", cell: index });
   }
 
   function place(area: "squad" | "bench", index: number) {
@@ -549,6 +629,10 @@ function Play({
 
   const instruction = captionKey ? t(captionKey) : showHint ? t("hint.prep") : t(narratorKey);
 
+  const takeReady = hud.canPick && chosen.length > 0 && !spinning;
+  const showCasket = prep && prepView === "casket";
+  const showSquad = prep && prepView === "squad";
+
   return (
     <div className="play-shell">
       <GameHeader onBack={() => (run.phase === "battle" ? onPause(true) : onMenu())} onSettings={onSettings} />
@@ -559,29 +643,37 @@ function Play({
         gold={String(hud.gold)}
         luck={String(hud.luck)}
       />
-      <div className="play-scroll">
+      <div className="play-fit">
         <InstructionPlate text={instruction} />
-        {prep && run.items.length > 0 ? <ItemRow items={run.items} /> : null}
-        <section className="scene-card panel">
+        {run.items.length > 0 ? (
+          <div className="relic-row">
+            {run.items.map((id) => (
+              <span key={id} className="chip">
+                {t(`reward.${id}.name`)}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <section className={`scene-card panel ${showCasket ? "is-casket" : "is-squad"}`}>
           <Field run={run} reduceMotion={meta.reduceMotion}>
             {prep ? (
               <div className="scene-overlay">
-                <Preview plan={run.plan} />
+                <LanePreview plan={run.plan} />
               </div>
             ) : null}
+            {showSquad ? (
+              <FieldHits
+                run={run}
+                held={held}
+                cellCost={hud.cellCost}
+                onPlace={place}
+                onUnlock={(index) => onSend({ type: "UNLOCK_CELL", index })}
+              />
+            ) : null}
           </Field>
-          {prep ? (
-            <SquadGrid
-              run={run}
-              held={held}
-              cellCost={hud.cellCost}
-              onPlace={place}
-              onUnlock={(index) => onSend({ type: "UNLOCK_CELL", index })}
-            />
-          ) : null}
-          {prep ? <Bench run={run} held={held} marked={mark(2) === "lesson-mark"} onPlace={place} /> : null}
+          {showSquad ? <Bench run={run} held={held} marked={mark(2) === "lesson-mark"} onPlace={place} /> : null}
         </section>
-        {prep ? (
+        {showCasket ? (
           <Casket
             run={run}
             chosen={chosen}
@@ -590,35 +682,42 @@ function Play({
             marked={mark(1) === "lesson-mark"}
             face={face}
             onToggle={toggleCell}
-            onPin={(index) => onSend({ type: "TOGGLE_PIN", cell: index })}
+            onPin={pinCell}
           />
         ) : null}
       </div>
       <footer className="action-dock">
-        {prep ? (
+        {prep && showCasket ? (
           <>
-            <button
-              type="button"
-              data-testid="spin"
-              className={`btn-primary is-hero ${mark(0)}`}
-              disabled={!hud.canSpin || spinning}
-              onClick={() => onSend({ type: "SPIN" })}
-            >
-              <SpinMark />
-              {t("spin", { n: hud.charges })}
-            </button>
-            <div className="action-grid">
+            {takeReady ? (
               <button
                 type="button"
                 data-testid="pick"
-                className={`btn-ghost ${mark(1)}`}
-                disabled={!hud.canPick || chosen.length === 0 || spinning}
+                className={`btn-primary is-hero ${mark(1)}`}
                 onClick={() => {
                   onSend({ type: "PICK_CELLS", cells: chosen });
                   onChoose([]);
+                  onPrepView("squad");
                 }}
               >
                 {t("pick", { k: chosen.length, max: hud.pickLimit })}
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="spin"
+                className={`btn-primary is-hero ${mark(0)}`}
+                disabled={!hud.canSpin || spinning}
+                onClick={() => onSend({ type: "SPIN" })}
+              >
+                <SpinMark />
+                {t("spin", { n: hud.charges })}
+              </button>
+            )}
+            <div className="action-grid">
+              <button type="button" className="btn-ghost" onClick={() => onPrepView("squad")}>
+                {t("prep.squad")}
+                {benchCount > 0 ? ` ${benchCount}` : ""}
               </button>
               <button
                 type="button"
@@ -641,28 +740,82 @@ function Play({
                 {t("buy", { cost: hud.spinPrice })}
               </button>
             </div>
-            <p className="dock-hint">
-              {teaching ? (
-                <button type="button" data-testid="lesson-skip" className="underline" onClick={onSkipLesson}>
-                  {t("lesson.skip")}
-                </button>
-              ) : held ? (
-                t("held.hint")
-              ) : (
-                t("pin.hint")
-              )}
-            </p>
+            {chosen.length === 1 ? (
+              <button type="button" className="btn-ghost" disabled={spinning} onClick={() => pinCell(chosen[0] ?? -1)}>
+                {t("pin.action")}
+              </button>
+            ) : null}
+            {takeReady ? (
+              <button
+                type="button"
+                data-testid="spin"
+                className="btn-ghost"
+                disabled={!hud.canSpin || spinning}
+                onClick={() => onSend({ type: "SPIN" })}
+              >
+                {t("spin", { n: hud.charges })}
+              </button>
+            ) : null}
           </>
-        ) : (
-          <div className="action-grid">
+        ) : null}
+        {showSquad ? (
+          <>
+            <button
+              type="button"
+              data-testid="battle"
+              className={`btn-primary is-hero ${teaching && lesson >= 3 ? "lesson-mark" : ""}`}
+              disabled={!hud.canBattle}
+              onClick={() => onSend({ type: "START_BATTLE" })}
+            >
+              {t("battle")}
+            </button>
+            <div className="action-grid">
+              <button type="button" className="btn-ghost" onClick={() => onPrepView("casket")}>
+                {t("prep.casket")}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={!held || swearTargets.length === 0}
+                onClick={() => setSwearOpen(true)}
+              >
+                {t("swear.action")}
+              </button>
+            </div>
+          </>
+        ) : null}
+        {run.phase === "battle" ? (
+          <div className="action-grid is-battle">
             <button type="button" className="btn-ghost" onClick={onSpeed}>
               {t("battle.speed", { n: speed })}
+            </button>
+            <button
+              type="button"
+              data-testid="hero-skill"
+              className="btn-primary"
+              disabled={!canSkill}
+              onClick={() => onSend({ type: "USE_HERO_SKILL" })}
+            >
+              {canSkill ? t("battle.skill") : t("battle.skillUsed")}
             </button>
             <button type="button" className="btn-ghost" onClick={() => onPause(true)}>
               {t("battle.pause")}
             </button>
           </div>
-        )}
+        ) : null}
+        <p className="dock-hint">
+          {teaching ? (
+            <button type="button" data-testid="lesson-skip" className="underline" onClick={onSkipLesson}>
+              {t("lesson.skip")}
+            </button>
+          ) : held ? (
+            t("held.hint")
+          ) : showCasket ? (
+            t("pin.hint")
+          ) : (
+            ""
+          )}
+        </p>
       </footer>
       {toast ? <p className="toast">{toast}</p> : null}
       {chancesOpen ? (
@@ -678,6 +831,24 @@ function Play({
               </li>
             ))}
           </ul>
+        </Dialog>
+      ) : null}
+      {swearOpen && held ? (
+        <Dialog title={t("swear.action")} onClose={() => setSwearOpen(false)}>
+          {swearTargets.map((target) => (
+            <button
+              key={`${target.slot.area}-${target.slot.index}`}
+              type="button"
+              className="btn-ghost min-h-12 justify-start text-left"
+              onClick={() => {
+                onSend({ type: "SWEAR_UNIT", host: target.slot, guest: held });
+                onHold(null);
+                setSwearOpen(false);
+              }}
+            >
+              {t(`unit.${target.host.defId}.name`)}
+            </button>
+          ))}
         </Dialog>
       ) : null}
       {run.overflow[0] ? (
@@ -775,37 +946,31 @@ function Play({
   );
 }
 
-function ItemRow({ items }: { items: RunState["items"] }) {
-  const counts = new Map<string, number>();
-  for (const id of items) counts.set(id, (counts.get(id) ?? 0) + 1);
+function LanePreview({ plan }: { plan: RunState["plan"] }) {
   return (
     <div className="chip-row">
-      {[...counts.entries()].map(([id, count]) => (
-        <span key={id} className="chip">
-          {t(`reward.${id}.name`)} ×{count}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function Preview({ plan }: { plan: RunState["plan"] }) {
-  const groups = new Map<string, { id: RunState["plan"][number]["enemyId"]; elite: boolean; count: number }>();
-  for (const entry of plan) {
-    const key = `${entry.enemyId}:${entry.elite ? "1" : "0"}`;
-    const row = groups.get(key) ?? { id: entry.enemyId, elite: entry.elite, count: 0 };
-    row.count += 1;
-    groups.set(key, row);
-  }
-  return (
-    <div className="chip-row">
-      <span className="chip">{t("preview.title")}</span>
-      {[...groups.values()].map((group) => (
-        <span key={`${group.id}:${group.elite}`} className="chip">
-          {t(`enemy.${group.id}`)} ×{group.count}
-          {group.elite ? ` · ${t("preview.elite")}` : ""}
-        </span>
-      ))}
+      {[0, 1, 2].map((lane) => {
+        const rows = plan.filter((entry) => entry.lane === lane);
+        const elite = rows.some((entry) => entry.elite);
+        const counts = new Map<string, number>();
+        for (const entry of rows) counts.set(entry.enemyId, (counts.get(entry.enemyId) ?? 0) + 1);
+        let foe = "";
+        let best = 0;
+        for (const [id, count] of counts) {
+          if (count > best) {
+            best = count;
+            foe = id;
+          }
+        }
+        return (
+          <span key={lane} className="chip" data-testid={`lane-${lane}`}>
+            {rows.length === 0
+              ? t("lane.foe", { n: lane + 1, foe: t("lane.empty"), count: 0 })
+              : t("lane.foe", { n: lane + 1, foe: t(`enemy.${foe}`), count: rows.length })}
+            {elite ? ` · ${t("preview.elite")}` : ""}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -844,7 +1009,7 @@ function Field({
   );
 }
 
-function SquadGrid({
+function FieldHits({
   run,
   held,
   cellCost,
@@ -858,40 +1023,32 @@ function SquadGrid({
   onUnlock: (index: number) => void;
 }) {
   return (
-    <div className="squad-grid">
-      <p className="squad-label">{t("squad.title")}</p>
-      <div className="squad-cells">
-        {Array.from({ length: 3 }, (_, row) =>
-          Array.from({ length: 3 }, (_, lane) => {
-            const squadAt = squadIndex(lane, row);
-            const open = isSquadOpen(run.unlocked, squadAt);
-            const unit = run.squad[squadAt] ?? null;
-            const selected = held?.area === "squad" && held.index === squadAt;
-            const afford = run.gold >= cellCost;
-            const tone = !open ? (afford ? "is-afford" : "is-locked") : selected ? "is-selected" : "";
-            return (
-              <button
-                key={squadAt}
-                type="button"
-                data-testid={`squad-${squadAt}`}
-                aria-label={open ? (unit ? t(`unit.${unit.defId}.name`) : t("squad.title")) : t("locked.buy", { cost: cellCost })}
-                disabled={!open && !afford}
-                onClick={() => (open ? onPlace("squad", squadAt) : onUnlock(squadAt))}
-                className={`squad-cell ${tone}`}
-              >
-                {open && unit ? <SymbolGlyph id={unit.defId === "hero_ivan" ? "coin" : symbolFor(unit.defId)} /> : null}
-                {open && unit && unit.stars > 1 ? <span>{unit.stars}</span> : null}
-                {!open ? (
-                  <span className="inline-flex items-center gap-1 text-sm">
-                    <Lock className="size-4" aria-hidden="true" />
-                    {cellCost}
-                  </span>
-                ) : null}
-              </button>
-            );
-          }),
-        )}
-      </div>
+    <div className="field-hits">
+      {Array.from({ length: 3 }, (_, row) =>
+        Array.from({ length: 3 }, (_, lane) => {
+          const squadAt = squadIndex(lane, row);
+          const open = isSquadOpen(run.unlocked, squadAt);
+          const unit = run.squad[squadAt] ?? null;
+          const selected = held?.area === "squad" && held.index === squadAt;
+          const afford = run.gold >= cellCost;
+          const anchor = squadAnchor(lane, row);
+          const tone = !open ? (afford ? "is-afford" : "is-locked") : selected ? "is-selected" : "";
+          return (
+            <button
+              key={squadAt}
+              type="button"
+              data-testid={`squad-${squadAt}`}
+              aria-label={open ? (unit ? t(`unit.${unit.defId}.name`) : t("squad.title")) : t("locked.buy", { cost: cellCost })}
+              disabled={!open && !afford}
+              onClick={() => (open ? onPlace("squad", squadAt) : onUnlock(squadAt))}
+              className={`field-hit ${tone}`}
+              style={{ left: anchor.left, top: anchor.top }}
+            >
+              {!open ? <span>{cellCost}</span> : null}
+            </button>
+          );
+        }),
+      )}
     </div>
   );
 }
@@ -944,7 +1101,7 @@ function UnitToken({
       className={`token ${selected ? "is-selected" : ""}`}
       aria-label={unit ? t(`unit.${unit.defId}.name`) : t("bench")}
     >
-      {unit ? <SymbolGlyph id={unit.defId === "hero_ivan" ? "coin" : symbolFor(unit.defId)} /> : null}
+      {unit ? <UnitMark id={unit.defId} /> : null}
       {unit && (unit.stars > 1 || unit.bonusHp > 0 || unit.bonusAtk > 0 || unit.sworn.length > 0) ? (
         <span>
           {unit.stars > 1 ? unit.stars : ""}
@@ -953,13 +1110,6 @@ function UnitToken({
       ) : null}
     </button>
   );
-}
-
-function symbolFor(id: UnitDefId): SymbolId {
-  if (id === "unit_goat") return "goat";
-  if (id === "unit_cat") return "cat";
-  if (id === "unit_bear") return "bear";
-  return "coin";
 }
 
 function placedStats(run: RunState, slot: SlotRef, unit: Unit) {
@@ -1025,6 +1175,7 @@ function Casket({
   return (
     <section className={`casket panel ${marked ? "lesson-mark" : ""}`}>
       <div className="casket-head">
+        <img className="casket-art" src={ART_URL.casket} alt="" />
         <h2 className="casket-title">{t("casket.title")}</h2>
       </div>
       <div className="reel-row">
@@ -1086,23 +1237,45 @@ function ReelCell({
       data-testid={testId}
       aria-label={symbol ? t(`symbol.${symbol}`) : t("casket.title")}
       className={`reel-cell ${selected ? "is-selected" : ""} ${likho ? "is-likho" : ""} ${live ? "is-live" : ""}`}
-      onPointerDown={() => {
+      onPointerDown={(event) => {
         fired.current = false;
+        const originX = event.clientX;
+        const originY = event.clientY;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
         timer.current = window.setTimeout(() => {
           fired.current = true;
           onLong();
         }, 450);
+        event.currentTarget.dataset.originX = String(originX);
+        event.currentTarget.dataset.originY = String(originY);
+      }}
+      onPointerMove={(event) => {
+        const originX = Number(event.currentTarget.dataset.originX ?? event.clientX);
+        const originY = Number(event.currentTarget.dataset.originY ?? event.clientY);
+        if (Math.hypot(event.clientX - originX, event.clientY - originY) > 10 && timer.current) {
+          window.clearTimeout(timer.current);
+          timer.current = null;
+        }
       }}
       onPointerUp={() => {
         if (timer.current) window.clearTimeout(timer.current);
+        timer.current = null;
         if (!fired.current) onPress();
+      }}
+      onPointerCancel={() => {
+        if (timer.current) window.clearTimeout(timer.current);
+        timer.current = null;
+        fired.current = true;
       }}
       onPointerLeave={() => {
         if (timer.current) window.clearTimeout(timer.current);
+        timer.current = null;
       }}
       onContextMenu={(event) => {
         event.preventDefault();
         if (timer.current) window.clearTimeout(timer.current);
+        timer.current = null;
+        if (fired.current) return;
         fired.current = true;
         onLong();
       }}

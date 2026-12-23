@@ -3,14 +3,16 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { makeUnit, unitStats } from "./army.ts";
+import { luckOf, makeUnit, unitStats } from "./army.ts";
 import { absorbUnits, ivanTitle, pctMods } from "./brotherhood.ts";
-import { rollOffers, takeReward } from "./rewards.ts";
+import { relicFits, rollOffers, takeReward } from "./rewards.ts";
 import { dispatch } from "./dispatch.ts";
 import { hashState } from "./hash.ts";
 import { mulberry32 } from "./rng.ts";
 import { findTriples, resolveTriples, spin, togglePin } from "./slot.ts";
-import type { RunState, SymbolId } from "./types.ts";
+import { encodeRun, parseRun } from "../platform/storage.ts";
+import { REWARDS } from "../data/rewards.ts";
+import type { BattleEnemy, RunState, SymbolId } from "./types.ts";
 import { rarityMod, rollSymbol, weightRows } from "./weights.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -336,6 +338,119 @@ describe("rewards", () => {
     assert.equal(done.state?.phase, "summary");
     assert.equal(done.state?.victory, true);
   });
+
+  it("offers eighteen relics and skips a card that cannot help", () => {
+    assert.equal(REWARDS.length, 18);
+    const base = runOf(3);
+    assert.equal(relicFits({ ...base, izbaHp: base.izbaMax }, "apple"), false);
+    assert.equal(relicFits({ ...base, unlocked: base.unlocked.map(() => true) }, "key"), false);
+    assert.equal(relicFits({ ...base, items: ["ribbon"] }, "ribbon"), false);
+    assert.equal(relicFits({ ...base, charges: 3 }, "tablecloth"), false);
+    const cloth = takeReward({ ...base, phase: "wave_clear", offers: ["tablecloth"], charges: 1 }, "tablecloth");
+    assert.equal(cloth.state.charges, 2);
+    const shoe = takeReward({ ...base, phase: "wave_clear", offers: ["horseshoe"] }, "horseshoe");
+    assert.equal(luckOf(shoe.state), 18);
+    const bear = makeUnit(9, "unit_bear", 1);
+    const goat = makeUnit(10, "unit_goat", 1);
+    const squad = base.squad.slice();
+    squad[0] = bear;
+    squad[1] = goat;
+    const sweet = { ...base, squad, items: ["honey" as const] };
+    assert.ok(pctMods(sweet, bear).hpPct > pctMods({ ...sweet, items: [] }, bear).hpPct);
+    assert.equal(pctMods(sweet, goat).hpPct, pctMods({ ...sweet, items: [] }, goat).hpPct);
+    let pinned: RunState = { ...base, grid: ["goat", "cat", "bear", "coin", "goat", "cat", "bear", "coin", "goat"], items: ["clew"] };
+    pinned = togglePin(pinned, 0).state;
+    pinned = togglePin(pinned, 1).state;
+    const third = togglePin(pinned, 2);
+    assert.equal(third.state.pins.filter(Boolean).length, 3);
+  });
+});
+
+describe("relic battles", () => {
+  function foe(partial: Partial<BattleEnemy> & Pick<BattleEnemy, "id" | "lane" | "y">): BattleEnemy {
+    return {
+      defId: "enemy_ghoul",
+      x: partial.lane,
+      hp: 40,
+      maxHp: 40,
+      atk: 8,
+      speed: 0,
+      aps: 0.01,
+      range: 2,
+      role: "melee",
+      cooldown: 99,
+      alive: true,
+      elite: false,
+      cost: 1,
+      leakDamage: 1,
+      flash: 0,
+      ...partial,
+    };
+  }
+
+  it("applies shield, haste, dead water, birch, living water, boots, and the feather", () => {
+    const plain = dispatch(runOf(1), { type: "START_BATTLE" }).state;
+    const fast = dispatch({ ...runOf(1), items: ["horsehair"] }, { type: "START_BATTLE" }).state;
+    assert.ok(plain?.battle && fast?.battle);
+    assert.ok((fast.battle.units[0]?.aps ?? 0) > (plain.battle.units[0]?.aps ?? 0));
+    const armed = dispatch({ ...runOf(1), items: ["shield"] }, { type: "START_BATTLE" }).state;
+    assert.equal(armed?.battle?.units[0]?.shield, 8);
+
+    const plan = [
+      { enemyId: "enemy_ghoul" as const, lane: 0, tick: 1, elite: false },
+      { enemyId: "enemy_werewolf" as const, lane: 1, tick: 1, elite: true },
+    ];
+    const open = dispatch(dispatch({ ...runOf(1), plan }, { type: "START_BATTLE" }).state, { type: "STEP_BATTLE" }).state;
+    const cursed = dispatch({ ...runOf(1), plan, items: ["deadwater"] }, { type: "START_BATTLE" }).state;
+    assert.equal(cursed?.battle?.weakIndex, 1);
+    const weakened = dispatch(cursed, { type: "STEP_BATTLE" }).state;
+    const elite = open?.battle?.enemies.find((enemy) => enemy.elite);
+    const dulled = weakened?.battle?.enemies.find((enemy) => enemy.elite);
+    assert.ok(elite && dulled && dulled.atk < elite.atk);
+
+    let birch = dispatch({ ...runOf(1), items: ["birch"] }, { type: "START_BATTLE" }).state;
+    assert.ok(birch?.battle);
+    const home = birch.izbaHp;
+    birch.battle.enemies.push(foe({ id: 900, lane: 0, y: 10, leakDamage: 4 }));
+    birch = dispatch(birch, { type: "STEP_BATTLE" }).state;
+    assert.equal(home - (birch?.izbaHp ?? home), 3);
+
+    let living = dispatch({ ...runOf(1), items: ["living"] }, { type: "START_BATTLE" }).state;
+    assert.ok(living?.battle?.units[0]);
+    const hero = living.battle.units[0];
+    hero.hp = 1;
+    hero.shield = 0;
+    living.battle.enemies.push(foe({ id: 901, lane: hero.lane, y: hero.y - 0.2, atk: 80, aps: 30, cooldown: 0 }));
+    living = dispatch(living, { type: "STEP_BATTLE" }).state;
+    const stood = living?.battle?.units.find((unit) => unit.id === hero.id);
+    assert.equal(stood?.alive, true);
+    assert.equal(living?.battle?.revives, 0);
+
+    let boots = dispatch({ ...runOf(1), items: ["boots"] }, { type: "START_BATTLE" }).state;
+    assert.ok(boots?.battle?.units[0]);
+    const striker = boots.battle.units[0];
+    boots.battle.enemies.push(foe({ id: 902, lane: striker.lane, y: striker.y - 0.4, hp: 500, maxHp: 500 }));
+    const opening = dispatch(boots, { type: "STEP_BATTLE" });
+    const firstHit = opening.events.find((event) => event.type === "unit_attacked" && event.sourceId === striker.id);
+    let later = opening.state;
+    let second = 0;
+    for (let tick = 0; tick < 40 && later?.phase === "battle"; tick++) {
+      const stepped = dispatch(later, { type: "STEP_BATTLE" });
+      const hit = stepped.events.find((event) => event.type === "unit_attacked" && event.sourceId === striker.id);
+      if (hit && hit.type === "unit_attacked") second = hit.damage;
+      later = stepped.state;
+      if (second > 0) break;
+    }
+    assert.equal(firstHit?.type, "unit_attacked");
+    if (firstHit?.type === "unit_attacked") assert.ok(firstHit.damage > second && second > 0);
+
+    let feather = dispatch({ ...runOf(1), items: ["firefeather"] }, { type: "START_BATTLE" }).state;
+    assert.ok(feather?.battle);
+    feather.battle.tick = 89;
+    feather.battle.enemies.push(foe({ id: 903, lane: 2, y: 0, hp: 30, maxHp: 30 }));
+    feather = dispatch(feather, { type: "STEP_BATTLE" }).state;
+    assert.equal(feather?.battle?.enemies.find((enemy) => enemy.id === 903)?.hp, 26);
+  });
 });
 
 describe("battle determinism", () => {
@@ -357,6 +472,56 @@ describe("battle determinism", () => {
     const roundTrip = JSON.parse(JSON.stringify(a)) as RunState;
     assert.equal(hashState(roundTrip), hashState(a));
     assert.ok(a && a.battle && a.battle.tick > 0);
+  });
+
+  it("speaks once per wave and shields the squad", () => {
+    let state = dispatch(runOf(8), { type: "START_BATTLE" }).state;
+    assert.ok(state?.battle);
+    const before = state.battle.units[0]?.shield ?? 0;
+    const spoken = dispatch(state, { type: "USE_HERO_SKILL" });
+    assert.equal(spoken.events[0]?.type, "hero_skill");
+    assert.equal(spoken.state?.battle?.skillUsed, true);
+    assert.ok((spoken.state?.battle?.units[0]?.shield ?? 0) > before);
+    const again = dispatch(spoken.state, { type: "USE_HERO_SKILL" });
+    assert.equal(again.events[0]?.type, "rejected");
+    assert.equal(again.state, spoken.state);
+  });
+});
+
+describe("brotherhood command", () => {
+  it("swears a guest on purpose and still swaps on a plain move", () => {
+    const state = runOf(2);
+    const squad = state.squad.slice();
+    squad[0] = makeUnit(30, "unit_cat", 1);
+    const ready = { ...state, squad };
+    const swapped = dispatch(ready, {
+      type: "MOVE_UNIT",
+      from: { area: "squad", index: 0 },
+      to: { area: "squad", index: 3 },
+    });
+    assert.equal(swapped.events[0]?.type, "unit_moved");
+    const sworn = dispatch(ready, {
+      type: "SWEAR_UNIT",
+      host: { area: "squad", index: 3 },
+      guest: { area: "squad", index: 0 },
+    });
+    assert.equal(sworn.events[0]?.type, "unit_absorbed");
+    assert.equal(sworn.state?.squad[0], null);
+    assert.deepEqual(sworn.state?.squad[3]?.sworn, ["unit_cat"]);
+    const same = dispatch(
+      { ...ready, bench: [makeUnit(31, "unit_goat", 1), makeUnit(32, "unit_goat", 1), null] },
+      { type: "SWEAR_UNIT", host: { area: "bench", index: 0 }, guest: { area: "bench", index: 1 } },
+    );
+    assert.equal(same.events[0]?.type, "rejected");
+  });
+
+  it("reads old prep saves and version 2 battle saves", () => {
+    const state = runOf(1);
+    assert.equal(parseRun(JSON.stringify(state))?.phase, "prep");
+    assert.equal(parseRun(encodeRun(state, 2))?.gold, state.gold);
+    const battle = dispatch(state, { type: "START_BATTLE" }).state;
+    assert.equal(parseRun(encodeRun(battle ?? state, 4))?.phase, "battle");
+    assert.equal(parseRun(JSON.stringify({ ...state, phase: "summary" })), null);
   });
 });
 

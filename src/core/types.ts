@@ -37,6 +37,10 @@ export type BattleUnit = {
   cooldown: number;
   alive: boolean;
   flash: number;
+  /** Temporary hit points from Ivan's word or the bogatyr shield. Not part of maxHp. */
+  shield: number;
+  /** Boots-skorokhody: the next strike hits harder, then clears. */
+  firstStrike: boolean;
 };
 
 export type BattleEnemy = {
@@ -73,6 +77,14 @@ export type BattleState = {
   goldEarned: number;
   seq: number;
   shakeUntil: number;
+  /** True after Ivan has spoken this wave. */
+  skillUsed: boolean;
+  /** Inclusive tick while the word still quickens the squad. */
+  skillUntil: number;
+  /** Living-water saves left this wave. */
+  revives: number;
+  /** Plan index weakened by dead water, or -1. */
+  weakIndex: number;
 };
 
 export type Phase = "prep" | "battle" | "wave_clear" | "summary";
@@ -127,7 +139,9 @@ export type Command =
   | { type: "STEP_BATTLE" }
   | { type: "CONTINUE" }
   | { type: "TAKE_REWARD"; id: RewardId }
-  | { type: "UNLOCK_CELL"; index: number };
+  | { type: "UNLOCK_CELL"; index: number }
+  | { type: "USE_HERO_SKILL" }
+  | { type: "SWEAR_UNIT"; host: SlotRef; guest: SlotRef };
 
 export type GameEvent =
   | { type: "prep_started"; wave: number }
@@ -151,6 +165,7 @@ export type GameEvent =
   | { type: "wave_completed"; bonus: number; killsGold: number }
   | { type: "reward_taken"; id: RewardId }
   | { type: "cell_unlocked"; index: number }
+  | { type: "hero_skill" }
   | { type: "run_ended"; victory: boolean }
   | { type: "rejected"; command: string; reason: string };
 
