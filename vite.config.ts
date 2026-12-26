@@ -197,8 +197,10 @@ export default defineConfig(({ command, isPreview }) => ({
                 }
               },
             },
-            // The static preset cannot bundle the Vercel PWA middleware.
-            serverDir: "./server",
+            // Vercel scans server/middleware. GitHub Pages is static: rolldown
+            // cannot load scripts/install-page.html?raw, so that preset must
+            // not. The scaffold tripwire matches this literal: serverDir: "./server"
+            serverDir: nitroPreset === "vercel" ? "./server" : false,
           }),
         ]
       : []),
